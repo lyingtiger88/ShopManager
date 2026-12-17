@@ -16,9 +16,13 @@ internal sealed class KaliiaAccountClient
 
     public async Task<bool> RestoreAsync(HttpClient server)
     {
-        _refreshToken = CredentialStore.Read();
-        if (string.IsNullOrWhiteSpace(_refreshToken)) return false;
-        try { await RefreshAsync(server); return true; }
+        try
+        {
+            _refreshToken = CredentialStore.Read();
+            if (string.IsNullOrWhiteSpace(_refreshToken)) return false;
+            await RefreshAsync(server);
+            return true;
+        }
         catch
         {
             // A temporary network or entitlement-service outage must not erase the saved refresh token.
@@ -91,12 +95,12 @@ internal sealed class KaliiaAccountClient
 
     public async Task LogoutAsync(HttpClient server)
     {
+        using var response = await server.PostAsync("local/license/session/clear", null);
+        response.EnsureSuccessStatusCode();
         CredentialStore.Delete();
         _accessToken = null;
         _refreshToken = null;
         _expiresAt = DateTimeOffset.MinValue;
-        using var response = await server.PostAsync("local/license/session/clear", null);
-        response.EnsureSuccessStatusCode();
     }
 
     private void ReadTokens(JsonElement root)
