@@ -91,7 +91,10 @@ internal sealed class KaliiaAccountClient
         var status = root.TryGetProperty("status", out var st) ? st.GetString() ?? "نامشخص" : "نامشخص";
         var days = root.TryGetProperty("daysRemaining", out var dr) && dr.TryGetInt32(out var n) ? n : 0;
         var canWrite = root.TryGetProperty("canWrite", out var cw) && cw.GetBoolean();
-        return $"وضعیت: {status} | روز باقی‌مانده: {days} | ثبت اطلاعات: {(canWrite ? "مجاز" : "غیرمجاز")}";
+        var trialAvailable = root.TryGetProperty("trialAvailable", out var trial) && trial.GetBoolean();
+        var expires = root.TryGetProperty("expiresAt", out var expiry) && expiry.ValueKind == JsonValueKind.String ? expiry.GetString() : null;
+        var expiryText = string.IsNullOrWhiteSpace(expires) ? "" : $" | پایان اعتبار: {expires}";
+        return $"وضعیت: {status} | روز باقی‌مانده: {days} | ثبت اطلاعات: {(canWrite ? "مجاز" : "غیرمجاز")} | دوره آزمایشی: {(trialAvailable ? "قابل فعال‌سازی" : "در دسترس نیست")}{expiryText}";
     }
 
     public async Task LogoutAsync(HttpClient server)
