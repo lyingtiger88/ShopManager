@@ -60,6 +60,25 @@ app.MapPost("/backups", async (HttpContext ctx) =>
     try { return Results.Json(await Store.CreateBackup(cs, root)); }
     catch (Exception ex) { return Results.Json(new { error = "ساخت نسخه پشتیبان ناموفق بود", detail = ex.Message }, statusCode: 500); }
 });
+app.MapPost("/local/license/session", async (HttpContext ctx, JsonElement body) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress)) return Denied();
+    var accessToken=body.TryGetProperty("access_token",out var tokenValue)?tokenValue.GetString()??"": "";
+    try { return Results.Json(await KaliiaLicenseGate.SetSessionAsync(accessToken)); }
+    catch (Exception ex) { return Results.Json(new { error=ex.Message, can_write=false },statusCode:401); }
+});
+app.MapGet("/local/license/status", async (HttpContext ctx) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress)) return Denied();
+    try { return Results.Json(await KaliiaLicenseGate.StatusAsync()); }
+    catch (Exception ex) { return Results.Json(new { error=ex.Message, can_write=false },statusCode:503); }
+});
+app.MapPost("/local/license/trial", async (HttpContext ctx) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress)) return Denied();
+    try { return Results.Json(await KaliiaLicenseGate.StartTrialAsync()); }
+    catch (Exception ex) { return Results.Json(new { error=ex.Message, can_write=false },statusCode:400); }
+});
 app.MapGet("/local/settings", async (HttpContext ctx) =>
 {
     if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
@@ -104,6 +123,7 @@ app.MapPost("/local/backups/{filename}/restore", async (HttpContext ctx, string 
 {
     if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
         return Denied();
+    if (!await KaliiaLicenseGate.CanWriteAsync()) return Results.Json(new { error="اشتراک فعال یا تأییدشده نیست؛ بازیابی اطلاعات مسدود شد." },statusCode:403);
     try { return Results.Json(await Store.RestoreBackup(cs,root,filename)); }
     catch (FileNotFoundException ex) { return Results.Json(new { error=ex.Message },statusCode:404); }
     catch (ArgumentException ex) { return Results.Json(new { error=ex.Message },statusCode:400); }
@@ -120,6 +140,7 @@ app.MapPost("/local/operation", async (HttpContext ctx, JsonElement operation) =
 {
     if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
         return Denied();
+    if (!await KaliiaLicenseGate.CanWriteAsync()) return Results.Json(new { ok=false,error="اشتراک فعال یا تأییدشده نیست؛ عملیات نوشتن مسدود شد." },statusCode:403);
     try { return Results.Json(new { ok = true, result = await Store.Apply(cs, operation, "local-master") }); }
     catch (ArgumentException ex) { return Results.Json(new { ok = false, error = ex.Message }, statusCode: 400); }
 });
@@ -127,6 +148,7 @@ app.MapPost("/operation", async (HttpContext ctx, JsonElement operation) =>
 {
     var device = await Auth(ctx, cs);
     if (device is null) return Denied();
+    if (!await KaliiaLicenseGate.CanWriteAsync()) return Results.Json(new { ok=false,error="اشتراک فعال یا تأییدشده نیست؛ عملیات نوشتن مسدود شد." },statusCode:403);
     try { return Results.Json(new { ok = true, result = await Store.Apply(cs, operation, device.Id) }); }
     catch (ArgumentException ex) { return Results.Json(new { ok = false, error = ex.Message }, statusCode: 400); }
 });
