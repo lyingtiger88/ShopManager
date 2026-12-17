@@ -120,9 +120,17 @@ internal sealed class KaliiaAccountClient
 
     private async Task PushSessionAsync(HttpClient server)
     {
-        using var response = await server.PostAsJsonAsync("local/license/session", new { access_token = _accessToken });
-        var body = await response.Content.ReadAsStringAsync();
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException("نشست حساب دریافت شد، اما سرور ShopManager مجوز اشتراک را تأیید نکرد: " + body);
+        try
+        {
+            using var response = await server.PostAsJsonAsync("local/license/session", new { access_token = _accessToken });
+            var body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException("نشست حساب دریافت شد، اما سرور ShopManager مجوز اشتراک را تأیید نکرد: " + body);
+        }
+        catch
+        {
+            _expiresAt = DateTimeOffset.MinValue;
+            throw;
+        }
     }
 }
