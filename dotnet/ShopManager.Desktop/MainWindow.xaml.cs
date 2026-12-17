@@ -16,7 +16,7 @@ namespace ShopManager.Desktop;
 
 public partial class MainWindow : Window
 {
-    private readonly HttpClient _http = new() { BaseAddress = new Uri("http://127.0.0.1:8765/"), Timeout = TimeSpan.FromSeconds(8) };
+    private readonly HttpClient _http = new() { BaseAddress = new Uri("http://127.0.0.1:8765/"), Timeout = TimeSpan.FromSeconds(20) };
     private Process? _serverProcess;
     private bool _ownsServer;
     private JsonDocument? _snapshot;
