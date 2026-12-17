@@ -20,6 +20,7 @@
                     <Button Content="پرونده‌های تعمیر" Click="Jobs_Click"/>
                     <Button Content="فاکتورها" Click="Invoices_Click"/>
                     <Button Content="گزارش‌ها" Click="Reports_Click"/>
+                    <Button Content="تنظیمات" Click="Settings_Click"/>
                     <Button Content="پشتیبان‌گیری" Click="Backups_Click"/>
                     <Button Content="دستگاه‌های متصل" Click="Devices_Click"/>
                 </StackPanel>
