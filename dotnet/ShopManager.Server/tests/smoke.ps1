@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$project = Join-Path $PSScriptRoot "..\dotnet\ShopManager.Server\bin\Release\net10.0\ShopManager.Server.dll"
+$project = Join-Path $PSScriptRoot "..\bin\Release\net10.0\ShopManager.Server.dll"
 $process = Start-Process dotnet -ArgumentList @($project) -PassThru -WindowStyle Hidden
 try {
     $health = $null
