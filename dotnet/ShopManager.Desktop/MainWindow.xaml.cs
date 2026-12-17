@@ -231,6 +231,7 @@ public partial class MainWindow : Window
 
     private async Task SetPasswordAsync()
     {
+        if(!await RequirePasswordAsync())return;
         var password=PromptPassword("رمز جدید (حداقل ۶ کاراکتر)","تغییر رمز برنامه");
         if(password.Length<6)throw new InvalidOperationException("رمز برنامه باید حداقل ۶ کاراکتر باشد.");
         var confirm=PromptPassword("تکرار رمز جدید","تغییر رمز برنامه");
