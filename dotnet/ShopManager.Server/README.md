@@ -12,7 +12,7 @@ The Python implementation remains the fallback and must not be run at the same t
 - `POST /pair`: per-device random token, stored as SHA-256 hash
 - `GET /snapshot`: authenticated master read model
 - `POST /operation`: idempotent operations for customer creation, item creation, repair creation/intake, stock receipt/consumption, job totals/status/payment, customer update/delete, and repair update/delete
-- `GET /backups`: authenticated backup listing; `POST /backups`: loopback-only verified backup creation\n- Loopback-only `/local/operation`, `/local/devices`, and `/local/devices/{id}/revoke` for Windows master actions and device administration
+- `GET /backups`: authenticated backup listing; `POST /backups`: loopback-only verified backup creation; loopback restore validates integrity and creates a safety backup first\n- Loopback-only `/local/operation`, `/local/devices`, and `/local/devices/{id}/revoke` for Windows master actions and device administration
 - Pairing and operation audit records; paired-device last-seen timestamps
 - Automatic verified backup if none exists, then at least once every 24 hours; retain latest 30 backups
 - Initial WPF desktop shell with dashboard, customer/item/repair lists, customer/item/repair creation, stock receipt, status/payment updates, backup listing/creation, and paired-device revocation\n- Windows CI restore, server build, WPF build, and runtime API smoke tests
