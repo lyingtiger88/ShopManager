@@ -536,19 +536,55 @@ public partial class MainWindow : Window
         await LoadJobsWithActionsAsync();
     }
 
+    private sealed record IntakeFormData(string Reported,string Diagnosis,long EstimateParts,long EstimateLabor,string Power,string[] Checks,string[] Physical);
+    private IntakeFormData? ShowIntakeDialog(JsonElement job)
+    {
+        var reported=new TextBox{Text=job.GetProperty("problem").GetString()??"",Margin=new Thickness(5),MinWidth=600};
+        var diagnosis=new TextBox{Text=job.GetProperty("diagnosed_fault").GetString()??"",Margin=new Thickness(5),MinWidth=600};
+        var parts=new TextBox{Text=job.GetProperty("estimate_parts").GetInt64().ToString(),Margin=new Thickness(5),Width=180};
+        var labor=new TextBox{Text=job.GetProperty("estimate_labor").GetInt64().ToString(),Margin=new Thickness(5),Width=180};
+        var power=new ComboBox{Margin=new Thickness(5),Width=180,ItemsSource=new[]{"","روشن","خاموش"}};
+        var currentPower=job.GetProperty("power_state").GetString()??"";power.SelectedItem=currentPower=="ثبت نشده"?"":currentPower;
+        var faultOptions=new[]{"روشن نمی‌شود","شارژ نمی‌شود","باتری ضعیف","شکستگی نمایشگر","مشکل تاچ","خرابی دوربین","مشکل صدا/میکروفون","آنتن‌دهی/سیم‌کارت","آب‌خوردگی","خرابی دکمه‌ها","مشکل نرم‌افزاری","خرابی سوکت شارژ","شکستگی بدنه","سایر"};
+        var physicalOptions=new[]{"شکستگی نمایشگر","ترک‌خوردگی قاب","شکستگی قاب/بدنه","آسیب‌دیدگی سوکت شارژ","آثار رطوبت یا آب‌خوردگی","خط‌وخش یا فرورفتگی","باتری مفقود","سیم‌کارت مفقود","کارت حافظه مفقود","خشاب سیم‌کارت مفقود","درب پشت مفقود","درپوش باتری مفقود","شارژر مفقود","کابل USB مفقود","لوازم جانبی مفقود","قلم لمسی مفقود","پیچ یا قطعه بدنه مفقود","سایر نقص‌ها"};
+        var keypadOptions=new[]{"چراغ‌قوه","بلندتر","کمتر","کلید چپ","جهت بالا","کلید راست","جهت چپ","OK","جهت راست","جهت پایین","بازگشت","منو","تماس","پایان تماس","پاک‌کردن","1","2","3","4","5","6","7","8","9","*","0","#"};
+        var existingChecks=JsonArrayText(job,"intake_checks");var existingPhysical=JsonArrayText(job,"physical_condition");
+        var faultBoxes=faultOptions.Select(name=>new CheckBox{Content=name,Margin=new Thickness(8),IsChecked=existingChecks.Contains(name)}).ToList();
+        var physicalBoxes=physicalOptions.Select(name=>new CheckBox{Content=name,Margin=new Thickness(8),IsChecked=existingPhysical.Contains(name)}).ToList();
+        var keypadBoxes=keypadOptions.Select(name=>new CheckBox{Content=name,Margin=new Thickness(6)}).ToList();
+        var faultPanel=new WrapPanel();foreach(var box in faultBoxes)faultPanel.Children.Add(box);
+        var physicalPanel=new WrapPanel();foreach(var box in physicalBoxes)physicalPanel.Children.Add(box);
+        var keypadPanel=new WrapPanel{Visibility=faultBoxes.First(x=>(string)x.Content=="خرابی دکمه‌ها").IsChecked==true?Visibility.Visible:Visibility.Collapsed};
+        foreach(var box in keypadBoxes)keypadPanel.Children.Add(box);
+        faultBoxes.First(x=>(string)x.Content=="خرابی دکمه‌ها").Checked+=(_,_)=>keypadPanel.Visibility=Visibility.Visible;
+        faultBoxes.First(x=>(string)x.Content=="خرابی دکمه‌ها").Unchecked+=(_,_)=>keypadPanel.Visibility=Visibility.Collapsed;
+        var other=new TextBox{Text=string.Join("، ",existingPhysical.Where(x=>!physicalOptions.Contains(x))),Margin=new Thickness(5),MinWidth=600};
+        var content=new StackPanel{Margin=new Thickness(12)};
+        void AddLabel(string label,UIElement control){content.Children.Add(new TextBlock{Text=label,FontWeight=FontWeights.SemiBold,Margin=new Thickness(5,9,5,2)});content.Children.Add(control);}
+        AddLabel("عیب اعلامی مشتری",reported);AddLabel("تشخیص تعمیرکار",diagnosis);
+        var moneyPanel=new WrapPanel();moneyPanel.Children.Add(new TextBlock{Text="برآورد قطعات",VerticalAlignment=VerticalAlignment.Center});moneyPanel.Children.Add(parts);moneyPanel.Children.Add(new TextBlock{Text="برآورد دستمزد",VerticalAlignment=VerticalAlignment.Center});moneyPanel.Children.Add(labor);
+        AddLabel("برآورد اولیه (تومان)",moneyPanel);AddLabel("وضعیت دستگاه هنگام تحویل",power);
+        AddLabel("چک‌لیست عیب‌ها",faultPanel);AddLabel("دکمه‌های معیوب گوشی دکمه‌ای",keypadPanel);
+        AddLabel("وضعیت فیزیکی و قطعات",physicalPanel);AddLabel("شرح سایر موارد",other);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+        var save=new Button{Content="ذخیره پذیرش",Width=130,IsDefault=true,Margin=new Thickness(8)};var cancel=new Button{Content="انصراف",Width=100,IsCancel=true,Margin=new Thickness(8)};
+        buttons.Children.Add(save);buttons.Children.Add(cancel);content.Children.Add(buttons);
+        var dialog=new Window{Title="فرم کامل پذیرش و عیب‌یابی",Content=new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},Width=850,Height=720,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this};
+        save.Click+=(_,_)=>{if(!long.TryParse(parts.Text.Replace(",",""),out var p)||p<0||!long.TryParse(labor.Text.Replace(",",""),out var l)||l<0){MessageBox.Show("مبالغ باید عدد صحیح نامنفی باشند.");return;}dialog.DialogResult=true;};
+        if(dialog.ShowDialog()!=true)return null;
+        var checks=faultBoxes.Where(x=>x.IsChecked==true).Select(x=>x.Content.ToString()??"").ToList();
+        checks.AddRange(keypadBoxes.Where(x=>x.IsChecked==true).Select(x=>"دکمه: "+x.Content));
+        var physical=physicalBoxes.Where(x=>x.IsChecked==true).Select(x=>x.Content.ToString()??"").ToList();
+        if(!string.IsNullOrWhiteSpace(other.Text))physical.Add(other.Text.Trim());
+        return new IntakeFormData(reported.Text.Trim(),diagnosis.Text.Trim(),long.Parse(parts.Text.Replace(",","")),long.Parse(labor.Text.Replace(",","")),power.SelectedItem?.ToString()??"",checks.Distinct().ToArray(),physical.Distinct().ToArray());
+    }
+
     private async Task EditIntakeAsync()
     {
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
-        var id=Convert.ToInt64(row["id"]);
-        var reported=Interaction.InputBox("عیب اعلامی مشتری","جزئیات پذیرش",row["problem"].ToString()??"");
-        var diagnosis=Interaction.InputBox("تشخیص تعمیرکار","جزئیات پذیرش",row["diagnosed_fault"].ToString()??"");
-        var parts=ReadLong("برآورد قطعات",""+row["estimate_parts"]);
-        var labor=ReadLong("برآورد دستمزد",""+row["estimate_labor"]);
-        var currentPower=row["power_state"].ToString()??"";if(currentPower=="ثبت نشده")currentPower="";
-        var power=Interaction.InputBox("وضعیت دستگاه: روشن / خاموش (برای ثبت‌نشده خالی بگذارید)","جزئیات پذیرش",currentPower);
-        var checks=Interaction.InputBox("چک‌لیست عیب‌ها (با ویرگول جدا کنید)","جزئیات پذیرش","");
-        var physical=Interaction.InputBox("وضعیت فیزیکی و قطعات (با ویرگول جدا کنید)","جزئیات پذیرش","");
-        await RunOperationAsync(new{kind="job_intake",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=id,reported,diagnosis,estimate_parts=parts,estimate_labor=labor,power_state=power,checks=checks.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries),physical_conditions=physical.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)});
+        var id=Convert.ToInt64(row["id"]);var job=await FindJobAsync(id);
+        var form=ShowIntakeDialog(job);if(form is null)return;
+        await RunOperationAsync(new{kind="job_intake",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=id,reported=form.Reported,diagnosis=form.Diagnosis,estimate_parts=form.EstimateParts,estimate_labor=form.EstimateLabor,power_state=form.Power,checks=form.Checks,physical_conditions=form.Physical});
         await ExportIntakeReportAsync(id);
         await LoadJobsWithActionsAsync();
     }
