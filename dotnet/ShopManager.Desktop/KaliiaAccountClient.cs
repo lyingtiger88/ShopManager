@@ -65,7 +65,13 @@ internal sealed class KaliiaAccountClient
     public async Task EnsureFreshAsync(HttpClient server)
     {
         if (string.IsNullOrWhiteSpace(_accessToken))
-            throw new InvalidOperationException("برای ثبت یا ویرایش اطلاعات، ابتدا وارد حساب کالیا سافت شوید.");
+        {
+            _refreshToken ??= CredentialStore.Read();
+            if (string.IsNullOrWhiteSpace(_refreshToken))
+                throw new InvalidOperationException("برای ثبت یا ویرایش اطلاعات، ابتدا وارد حساب کالیا سافت شوید.");
+            await RefreshAsync(server);
+            return;
+        }
         if (_expiresAt <= DateTimeOffset.UtcNow.AddMinutes(15))
             await RefreshAsync(server);
     }
