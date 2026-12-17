@@ -21,8 +21,7 @@ internal sealed class KaliiaAccountClient
         try { await RefreshAsync(server); return true; }
         catch
         {
-            CredentialStore.Delete();
-            _refreshToken = null;
+            // A temporary network or entitlement-service outage must not erase the saved refresh token.
             _accessToken = null;
             return false;
         }
