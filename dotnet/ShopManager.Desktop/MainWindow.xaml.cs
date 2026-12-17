@@ -28,7 +28,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         _licenseTimer.Tick += async (_, _) =>
         {
-            try { await _account.EnsureFreshAsync(_http); }
+            try
+            {
+                if (_account.IsSignedIn) await _account.EnsureFreshAsync(_http);
+                else await _account.RestoreAsync(_http);
+                FooterStatus.Text = await _account.StatusTextAsync(_http);
+            }
             catch { FooterStatus.Text = "نشست یا اشتراک کالیا نیازمند بررسی است؛ عملیات نوشتن موقتاً مسدود می‌شود."; }
         };
         Loaded += async (_, _) => await StartAsync();
