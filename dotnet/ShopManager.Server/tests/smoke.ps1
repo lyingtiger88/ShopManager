@@ -31,6 +31,15 @@ try {
     $job = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="job"; ref=$jobRef; customer_id=$customer.result.id; device="CI test device"; reported="Smoke test"; power_state="روشن"; checks=@(); physical_conditions=@() } | ConvertTo-Json -Depth 5)
     if (-not $job.ok -or $job.result.id -le 0) { throw "Job creation operation failed." }
 
+    $intake = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="job_intake"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; reported="Updated smoke test"; diagnosis="Test diagnosis"; estimate_parts=250; estimate_labor=500; power_state="روشن"; checks=@("صفحه نمایش"); physical_conditions=@("خط و خش") } | ConvertTo-Json -Depth 5)
+    if (-not $intake.ok) { throw "Job intake update failed." }
+
+    $consume = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="consume"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; items=@(@{ item_id=$item.result.id; qty=2 }) } | ConvertTo-Json -Depth 5)
+    if (-not $consume.ok) { throw "Inventory consumption failed." }
+
+    $saveJob = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="job_save"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; labor=500; discount=0; paid=150; status="در حال تعمیر" } | ConvertTo-Json)
+    if (-not $saveJob.ok -or $saveJob.result.total -ne 900) { throw "Job financial save failed." }
+
     foreach ($operation in @(
         @{ kind="job_status"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; status="در حال تعمیر" },
         @{ kind="job_payment"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; paid=150000 }
@@ -42,7 +51,7 @@ try {
     $snapshot = Invoke-RestMethod -Uri "http://127.0.0.1:8765/snapshot" -Headers $headers
     if (-not ($snapshot.customers | Where-Object { $_.client_ref -eq $customerRef })) { throw "Customer missing from snapshot." }
     if (-not ($snapshot.jobs | Where-Object { $_.id -eq $job.result.id })) { throw "Job missing from snapshot." }
-    Write-Host "Runtime API smoke test passed: pairing, customer, idempotency, item, stock receipt, job, status, payment, snapshot."
+    Write-Host "Runtime API smoke test passed: pairing, customer, idempotency, item, stock receipt, job intake, inventory consumption, job totals, status, payment, snapshot."
 }
 finally {
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
