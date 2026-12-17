@@ -80,7 +80,7 @@ public partial class MainWindow : Window
         using var settings=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         if(!settings.RootElement.TryGetProperty("password_hash",out var hash)||string.IsNullOrEmpty(hash.GetString()))return true;
         for(var attempt=1;attempt<=3;attempt++){
-            var password=Interaction.InputBox($"رمز برنامه را وارد کنید (تلاش {attempt} از ۳)","ShopManager");
+            var password=PromptPassword($"رمز برنامه را وارد کنید (تلاش {attempt} از ۳)","ورود به ShopManager");
             if(string.IsNullOrEmpty(password))return false;
             var body=JsonSerializer.Serialize(new{password});
             using var verify=await _http.PostAsync("local/password/verify",new StringContent(body,Encoding.UTF8,"application/json"));
@@ -107,9 +107,9 @@ public partial class MainWindow : Window
 
     private async Task SetPasswordAsync()
     {
-        var password=Interaction.InputBox("رمز جدید (حداقل ۶ کاراکتر)","تغییر رمز برنامه");
+        var password=PromptPassword("رمز جدید (حداقل ۶ کاراکتر)","تغییر رمز برنامه");
         if(password.Length<6)throw new InvalidOperationException("رمز برنامه باید حداقل ۶ کاراکتر باشد.");
-        var confirm=Interaction.InputBox("تکرار رمز جدید","تغییر رمز برنامه");
+        var confirm=PromptPassword("تکرار رمز جدید","تغییر رمز برنامه");
         if(password!=confirm)throw new InvalidOperationException("تکرار رمز با رمز جدید یکسان نیست.");
         var body=JsonSerializer.Serialize(new{password});
         using var response=await _http.PostAsync("local/password/set",new StringContent(body,Encoding.UTF8,"application/json"));
@@ -478,6 +478,21 @@ public partial class MainWindow : Window
         if(MessageBox.Show("دسترسی این دستگاه لغو شود؟","تأیید",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
         using var response=await _http.PostAsync($"local/devices/{row["id"]}/revoke",null);response.EnsureSuccessStatusCode();
         Devices_Click(this,new RoutedEventArgs());
+    }
+
+    private string PromptPassword(string prompt,string title)
+    {
+        var box=new PasswordBox{Margin=new Thickness(12),MinWidth=280,Padding=new Thickness(8)};
+        var ok=new Button{Content="تأیید",Width=90,IsDefault=true,Margin=new Thickness(8)};
+        var cancel=new Button{Content="انصراف",Width=90,IsCancel=true,Margin=new Thickness(8)};
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+        buttons.Children.Add(ok);buttons.Children.Add(cancel);
+        var panel=new StackPanel{Margin=new Thickness(12)};
+        panel.Children.Add(new TextBlock{Text=prompt,Margin=new Thickness(8)});
+        panel.Children.Add(box);panel.Children.Add(buttons);
+        var dialog=new Window{Title=title,Content=panel,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this,ResizeMode=ResizeMode.NoResize};
+        ok.Click+=(_,_)=>dialog.DialogResult=true;
+        return dialog.ShowDialog()==true?box.Password:"";
     }
 
     private static long ReadLong(string prompt,string initial)
