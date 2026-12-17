@@ -10,6 +10,7 @@ Directory.CreateDirectory(root);
 var dbPath = Path.Combine(root, "shopmanager.sqlite3");
 var tokenPath = Path.Combine(root, "pairing_token.txt");
 var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = true }.ToString();
+builder.Services.AddHostedService(_ => new BackupWorker(cs, root));
 await Store.Initialize(cs);
 await PairToken.Get(tokenPath); // Create the pairing token before serving, matching the Python master.
 var app = builder.Build();
@@ -332,5 +333,27 @@ static class Store
         await using(var save=db.CreateCommand()){save.Transaction=tx;save.CommandText="INSERT INTO sync_operations(operation_id,device_id,kind,result_json,created_at) VALUES($id,$device,$kind,$json,$now)";save.Parameters.AddWithValue("$id",id);save.Parameters.AddWithValue("$device",device);save.Parameters.AddWithValue("$kind",kind);save.Parameters.AddWithValue("$json",JsonSerializer.Serialize(result));save.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await save.ExecuteNonQueryAsync();}
         await using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO sync_audit(device_id,action,operation_id,created_at) VALUES($device,$action,$id,$now)";audit.Parameters.AddWithValue("$device",device);audit.Parameters.AddWithValue("$action",kind);audit.Parameters.AddWithValue("$id",id);audit.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await audit.ExecuteNonQueryAsync();}
         await tx.CommitAsync();return result;
+    }
+}
+
+
+sealed class BackupWorker : BackgroundService
+{
+    private readonly string _connectionString;
+    private readonly string _root;
+    public BackupWorker(string connectionString,string root){_connectionString=connectionString;_root=root;}
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while(!stoppingToken.IsCancellationRequested)
+        {
+            try {
+                var dir=Path.Combine(_root,"backups");Directory.CreateDirectory(dir);
+                var backups=Directory.GetFiles(dir,"shopmanager-master-*.sqlite3").Select(path=>new FileInfo(path)).OrderByDescending(file=>file.LastWriteTimeUtc).ToList();
+                if(backups.Count==0||DateTime.UtcNow-backups[0].LastWriteTimeUtc>=TimeSpan.FromHours(24))
+                    await Store.CreateBackup(_connectionString,_root);
+            } catch { /* A failed scheduled backup must not stop the LAN server. */ }
+            try { await Task.Delay(TimeSpan.FromMinutes(30),stoppingToken); }
+            catch(OperationCanceledException){break;}
+        }
     }
 }
