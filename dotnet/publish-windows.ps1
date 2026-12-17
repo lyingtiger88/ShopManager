@@ -15,6 +15,8 @@ if ($LASTEXITCODE -ne 0) { throw ".NET server publish failed." }
 
 $desktopExe = Join-Path $publishDir "ShopManager.exe"
 $serverExe = Join-Path $serverDir "ShopManager.Server.exe"
+$catalog = Join-Path $publishDir "device_catalog.json"
 if (!(Test-Path $desktopExe)) { throw "Published ShopManager.exe was not found." }
 if (!(Test-Path $serverExe)) { throw "Published ShopManager.Server.exe was not found." }
+if (!(Test-Path $catalog)) { throw "Device model catalog was not included in the Windows package." }
 Write-Host "Self-contained x64 package is ready: $publishDir"
