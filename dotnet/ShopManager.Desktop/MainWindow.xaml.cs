@@ -184,7 +184,7 @@ public partial class MainWindow : Window
         var last=Interaction.InputBox("نام خانوادگی","ثبت مشتری");
         var phone=Interaction.InputBox("شماره تماس","ثبت مشتری");
         if(string.IsNullOrWhiteSpace(last)||string.IsNullOrWhiteSpace(phone))throw new InvalidOperationException("نام خانوادگی و شماره تماس الزامی هستند.");
-        await RunOperationAsync(new{kind="customer",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),first_name=first,last_name=last,phone});
+        await RunOperationAsync(new{kind="customer",@@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),first_name=first,last_name=last,phone});
         await LoadAsync("مشتریان","مدیریت پرونده مشتریان","customers");AddAction("ثبت مشتری",async()=>await AddCustomerAsync());
     }
 
@@ -193,7 +193,7 @@ public partial class MainWindow : Window
         var name=Interaction.InputBox("نام کالا","ثبت کالا");if(string.IsNullOrWhiteSpace(name))return;
         var sku=Interaction.InputBox("کد کالا (اختیاری)","ثبت کالا");
         var qty=ReadLong("موجودی اولیه","0");var cost=ReadLong("قیمت خرید","0");var price=ReadLong("قیمت فروش","0");
-        await RunOperationAsync(new{kind="item",ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),sku,name,qty,cost,price});
+        await RunOperationAsync(new{kind="item",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),sku,name,qty,cost,price});
         await LoadAsync("انبار و کالا","مدیریت موجودی قطعات","items");AddAction("ثبت کالای جدید",async()=>await AddItemAsync());AddAction("افزایش موجودی",async()=>await RestockAsync());
     }
 
@@ -201,7 +201,7 @@ public partial class MainWindow : Window
     {
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا یک کالا را انتخاب کنید.");
         var qty=ReadLong("تعداد ورودی","1");if(qty<=0)throw new InvalidOperationException("تعداد باید مثبت باشد.");
-        await RunOperationAsync(new{kind="stock_receipt",ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),item_id=Convert.ToInt64(row["id"]),qty,reason="افزایش موجودی از ویندوز"});
+        await RunOperationAsync(new{kind="stock_receipt",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),item_id=Convert.ToInt64(row["id"]),qty,reason="افزایش موجودی از ویندوز"});
         await LoadAsync("انبار و کالا","مدیریت موجودی قطعات","items");AddAction("ثبت کالای جدید",async()=>await AddItemAsync());AddAction("افزایش موجودی",async()=>await RestockAsync());
     }
 
@@ -210,7 +210,7 @@ public partial class MainWindow : Window
         var customerId=ReadLong("شناسه مشتری (از جدول مشتریان)","0");if(customerId<=0)throw new InvalidOperationException("شناسه مشتری معتبر نیست.");
         var device=Interaction.InputBox("مدل دستگاه","پذیرش");if(string.IsNullOrWhiteSpace(device))return;
         var reported=Interaction.InputBox("عیب اعلامی","پذیرش");
-        await RunOperationAsync(new{kind="job",ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=customerId,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
+        await RunOperationAsync(new{kind="job",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=customerId,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
         await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");AddAction("ثبت پذیرش",async()=>await AddJobAsync());AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
     }
 
@@ -219,7 +219,7 @@ public partial class MainWindow : Window
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
         var status=Interaction.InputBox("وضعیت جدید: در انتظار / در حال تعمیر / تکمیل شده / تحویل شده","تغییر وضعیت","در حال تعمیر");
         if(string.IsNullOrWhiteSpace(status))return;
-        await RunOperationAsync(new{kind="job_status",ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),status});
+        await RunOperationAsync(new{kind="job_status",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),status});
         await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");AddAction("ثبت پذیرش",async()=>await AddJobAsync());AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
     }
 
@@ -227,7 +227,7 @@ public partial class MainWindow : Window
     {
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
         var paid=ReadLong("مبلغ پرداخت‌شده تا این لحظه",row["paid"].ToString()??"0");
-        await RunOperationAsync(new{kind="job_payment",ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),paid});
+        await RunOperationAsync(new{kind="job_save",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),labor=Convert.ToInt64(row["labor"]),discount=Convert.ToInt64(row["discount"]),status=row["status"].ToString(),paid});
         await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");AddAction("ثبت پذیرش",async()=>await AddJobAsync());AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
     }
 
