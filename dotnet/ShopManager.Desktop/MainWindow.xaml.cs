@@ -270,6 +270,7 @@ public partial class MainWindow : Window
         var profile=Path.Combine(Path.GetTempPath(),"ShopManagerPdf_"+Guid.NewGuid().ToString("N"));
         Process? process=null;
         try{
+            if(File.Exists(pdfPath))File.Delete(pdfPath);
             var start=new ProcessStartInfo(edge){UseShellExecute=false,CreateNoWindow=true};
             start.ArgumentList.Add("--headless");start.ArgumentList.Add("--disable-gpu");start.ArgumentList.Add("--no-pdf-header-footer");
             start.ArgumentList.Add($"--user-data-dir={profile}");start.ArgumentList.Add($"--print-to-pdf={pdfPath}");
