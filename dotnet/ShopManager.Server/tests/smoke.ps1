@@ -1,9 +1,15 @@
 $ErrorActionPreference = "Stop"
 $project = Join-Path $PSScriptRoot "..\bin\Debug\net10.0\ShopManager.Server.dll"
+$fixture = Join-Path $PSScriptRoot "LegacyDbFixture\bin\Release\net10.0\LegacyDbFixture.dll"
 $previousTestLicense = $env:SHOPMANAGER_TEST_LICENSE
+$previousDataDirectory = $env:SHOPMANAGER_TEST_DATA_DIR
+$testDataDirectory = Join-Path $env:RUNNER_TEMP ("ShopManager-Migration-" + [guid]::NewGuid().ToString("N"))
+$env:SHOPMANAGER_TEST_DATA_DIR = $testDataDirectory
 Remove-Item Env:SHOPMANAGER_TEST_LICENSE -ErrorAction SilentlyContinue
 $process = $null
 try {
+    dotnet $fixture $testDataDirectory
+    if ($LASTEXITCODE -ne 0) { throw "Legacy database fixture creation failed." }
     $process = Start-Process dotnet -ArgumentList @($project) -PassThru -WindowStyle Hidden
     $health = $null
     for ($i = 0; $i -lt 30; $i++) {
@@ -12,7 +18,16 @@ try {
     }
     if (-not $health -or $health.service -ne "ShopManager") { throw "Health endpoint did not become ready." }
 
-    $tokenPath = Join-Path $env:APPDATA "ShopManager\pairing_token.txt"
+    $migratedSnapshot = Invoke-RestMethod -Uri "http://127.0.0.1:8765/local/snapshot"
+    $legacyCustomer = $migratedSnapshot.customers | Where-Object { $_.id -eq 1 }
+    $legacyItem = $migratedSnapshot.items | Where-Object { $_.id -eq 1 }
+    $legacyJob = $migratedSnapshot.jobs | Where-Object { $_.id -eq 1 }
+    if (-not $legacyCustomer -or $legacyCustomer.first_name -ne "Legacy" -or $legacyCustomer.last_name -ne "Customer") { throw "Legacy customer name migration failed." }
+    if ($legacyCustomer.notes -ne "Keep this note" -or $legacyCustomer.address -ne "Legacy Street") { throw "Legacy customer data was not preserved." }
+    if (-not $legacyItem -or $legacyItem.sku -ne "ITM-000001") { throw "Legacy item SKU migration failed." }
+    if (-not $legacyJob -or $legacyJob.order_code -ne "SM-2023-000001" -or $legacyJob.notes -ne "Legacy job note") { throw "Legacy repair record migration failed." }
+
+    $tokenPath = Join-Path $env:SHOPMANAGER_TEST_DATA_DIR "pairing_token.txt"
     if (-not (Test-Path $tokenPath)) { throw "Pairing token was not created." }
     $pairCode = (Get-Content $tokenPath -Raw).Trim()
     $paired = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/pair" -ContentType "application/json" -Body (@{ pairing_code=$pairCode; device_name="CI smoke test" } | ConvertTo-Json)
@@ -133,4 +148,7 @@ finally {
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
     if ($null -eq $previousTestLicense) { Remove-Item Env:SHOPMANAGER_TEST_LICENSE -ErrorAction SilentlyContinue }
     else { $env:SHOPMANAGER_TEST_LICENSE = $previousTestLicense }
+    if ($null -eq $previousDataDirectory) { Remove-Item Env:SHOPMANAGER_TEST_DATA_DIR -ErrorAction SilentlyContinue }
+    else { $env:SHOPMANAGER_TEST_DATA_DIR = $previousDataDirectory }
+    if (Test-Path $testDataDirectory) { Remove-Item $testDataDirectory -Recurse -Force }
 }
