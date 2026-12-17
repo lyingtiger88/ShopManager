@@ -256,11 +256,14 @@ static class Store
             var price=op.TryGetProperty("price",out var pv)&&pv.TryGetInt64(out var pr)?pr:0;
             if(name.Length==0)throw new ArgumentException("نام کالا الزامی است");
             if(qty<0||cost<0||price<0)throw new ArgumentException("مقادیر کالا نمی‌توانند منفی باشند");
-            if(sku.Length==0)sku=$"ITM-{Convert.ToHexString(RandomNumberGenerator.GetBytes(4))}";
             await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="INSERT INTO items(sku,name,qty,cost,price) VALUES($sku,$name,$qty,$cost,$price);SELECT last_insert_rowid();";
-            c.Parameters.AddWithValue("$sku",sku);c.Parameters.AddWithValue("$name",name);c.Parameters.AddWithValue("$qty",qty);c.Parameters.AddWithValue("$cost",cost);c.Parameters.AddWithValue("$price",price);
-            try { result=new {id=Convert.ToInt64(await c.ExecuteScalarAsync()),sku,duplicate=false}; }
-            catch(SqliteException ex) when(ex.SqliteErrorCode==19) { throw new ArgumentException("کد کالا تکراری است"); }
+            c.Parameters.AddWithValue("$sku",sku.Length==0?DBNull.Value:sku);c.Parameters.AddWithValue("$name",name);c.Parameters.AddWithValue("$qty",qty);c.Parameters.AddWithValue("$cost",cost);c.Parameters.AddWithValue("$price",price);
+            try {
+                var itemId=Convert.ToInt64(await c.ExecuteScalarAsync());
+                if(sku.Length==0){sku=$"ITM-{itemId:000000}";await using var code=db.CreateCommand();code.Transaction=tx;code.CommandText="UPDATE items SET sku=$sku WHERE id=$id";code.Parameters.AddWithValue("$sku",sku);code.Parameters.AddWithValue("$id",itemId);await code.ExecuteNonQueryAsync();}
+                if(qty>0){await using var log=db.CreateCommand();log.Transaction=tx;log.CommandText="INSERT INTO stock_log(item_id,change_qty,reason,created_at) VALUES($id,$qty,'موجودی اولیه',$now)";log.Parameters.AddWithValue("$id",itemId);log.Parameters.AddWithValue("$qty",qty);log.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await log.ExecuteNonQueryAsync();}
+                result=new {id=itemId,sku,duplicate=false};
+            } catch(SqliteException ex) when(ex.SqliteErrorCode==19) { throw new ArgumentException("کد کالا تکراری است"); }
         } else if(kind=="job"){
             await using var existing=db.CreateCommand();existing.Transaction=tx;
             existing.CommandText="SELECT id,order_code FROM jobs WHERE client_ref=$ref";
@@ -275,8 +278,8 @@ static class Store
                 if(customerRef.Length>0)customer.Parameters.AddWithValue("$ref",customerRef);else customer.Parameters.AddWithValue("$id",customerId);
                 var found=await customer.ExecuteScalarAsync();
                 if(found is null)throw new ArgumentException("ابتدا مشتری مرتبط باید همگام‌سازی شود");
-                var checks=op.TryGetProperty("checks",out var ck)&&ck.ValueKind==JsonValueKind.Array?ck.GetRawText():"[]";
-                var physical=op.TryGetProperty("physical_conditions",out var ph)&&ph.ValueKind==JsonValueKind.Array?ph.GetRawText():"[]";
+                var checks=JsonSerializer.Serialize(ReadTextArray(op,"checks",40,100));
+                var physical=JsonSerializer.Serialize(ReadTextArray(op,"physical_conditions",40,120));
                 var power=Get("power_state","ثبت نشده");
                 if(!new[]{"روشن","خاموش","ثبت نشده"}.Contains(power))throw new ArgumentException("وضعیت روشن یا خاموش بودن دستگاه معتبر نیست");
                 await using var add=db.CreateCommand();add.Transaction=tx;
