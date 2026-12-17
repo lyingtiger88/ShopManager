@@ -31,13 +31,13 @@ try {
     $job = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="job"; ref=$jobRef; customer_id=$customer.result.id; device="CI test device"; reported="Smoke test"; power_state="روشن"; checks=@(); physical_conditions=@() } | ConvertTo-Json -Depth 5)
     if (-not $job.ok -or $job.result.id -le 0) { throw "Job creation operation failed." }
 
-    $intake = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="job_intake"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; reported="Updated smoke test"; diagnosis="Test diagnosis"; estimate_parts=250; estimate_labor=500; power_state="روشن"; checks=@("صفحه نمایش"); physical_conditions=@("خط و خش") } | ConvertTo-Json -Depth 5)
+    $intake = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/operation" -ContentType "application/json" -Body (@{ kind="job_intake"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; reported="Updated smoke test"; diagnosis="Test diagnosis"; estimate_parts=250; estimate_labor=500; power_state="روشن"; checks=@("صفحه نمایش"); physical_conditions=@("خط و خش") } | ConvertTo-Json -Depth 5)
     if (-not $intake.ok) { throw "Job intake update failed." }
 
-    $consume = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="consume"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; items=@(@{ item_id=$item.result.id; qty=2 }) } | ConvertTo-Json -Depth 5)
+    $consume = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/operation" -ContentType "application/json" -Body (@{ kind="consume"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; items=@(@{ item_id=$item.result.id; qty=2 }) } | ConvertTo-Json -Depth 5)
     if (-not $consume.ok) { throw "Inventory consumption failed." }
 
-    $saveJob = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="job_save"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; labor=500; discount=0; paid=150; status="در حال تعمیر" } | ConvertTo-Json)
+    $saveJob = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/operation" -ContentType "application/json" -Body (@{ kind="job_save"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; labor=500; discount=0; paid=150; status="در حال تعمیر" } | ConvertTo-Json)
     if (-not $saveJob.ok -or $saveJob.result.total -ne 900) { throw "Job financial save failed." }
 
     foreach ($operation in @(
@@ -51,7 +51,7 @@ try {
     $snapshot = Invoke-RestMethod -Uri "http://127.0.0.1:8765/snapshot" -Headers $headers
     if (-not ($snapshot.customers | Where-Object { $_.client_ref -eq $customerRef })) { throw "Customer missing from snapshot." }
     if (-not ($snapshot.jobs | Where-Object { $_.id -eq $job.result.id })) { throw "Job missing from snapshot." }
-    $backup = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/backups" -Headers $headers
+    $backup = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/backups"
     if ($backup.integrity -ne "ok" -or $backup.size_bytes -le 0) { throw "Verified database backup failed." }
     $backupList = Invoke-RestMethod -Uri "http://127.0.0.1:8765/backups" -Headers $headers
     if (-not ($backupList.backups | Where-Object { $_.filename -eq $backup.filename })) { throw "Backup listing failed." }
