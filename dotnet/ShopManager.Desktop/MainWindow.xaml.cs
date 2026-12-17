@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.VisualBasic;
 
 namespace ShopManager.Desktop;
@@ -19,12 +20,19 @@ public partial class MainWindow : Window
     private Process? _serverProcess;
     private bool _ownsServer;
     private JsonDocument? _snapshot;
+    private readonly KaliiaAccountClient _account = new();
+    private readonly DispatcherTimer _licenseTimer = new() { Interval = TimeSpan.FromMinutes(15) };
 
     public MainWindow()
     {
         InitializeComponent();
+        _licenseTimer.Tick += async (_, _) =>
+        {
+            try { await _account.EnsureFreshAsync(_http); }
+            catch { FooterStatus.Text = "نشست یا اشتراک کالیا نیازمند بررسی است؛ عملیات نوشتن موقتاً مسدود می‌شود."; }
+        };
         Loaded += async (_, _) => await StartAsync();
-        Closed += (_, _) => { if (_ownsServer && _serverProcess is { HasExited: false }) _serverProcess.Kill(true); _http.Dispose(); };
+        Closed += (_, _) => { _licenseTimer.Stop(); if (_ownsServer && _serverProcess is { HasExited: false }) _serverProcess.Kill(true); _http.Dispose(); };
     }
 
     private async Task StartAsync()
@@ -38,6 +46,9 @@ public partial class MainWindow : Window
             ConnectionStatus.Text = "سیستم اصلی متصل است";
             if(!await RequirePasswordAsync()){Close();return;}
             await LoadAndApplyThemeAsync();
+            var restored = await _account.RestoreAsync(_http);
+            _licenseTimer.Start();
+            FooterStatus.Text = restored ? await _account.StatusTextAsync(_http) : "برای ثبت یا ویرایش اطلاعات، از تنظیمات وارد حساب کالیا شوید.";
             await DashboardAsync();
         }
         catch (Exception ex) { ConnectionStatus.Text = "خطای اتصال"; MessageBox.Show(ex.Message,"ShopManager",MessageBoxButton.OK,MessageBoxImage.Error); }
@@ -105,6 +116,10 @@ public partial class MainWindow : Window
         RecordsGrid.ItemsSource=table.DefaultView;
         AddAction("تغییر رمز برنامه",async()=>await SetPasswordAsync());
         AddAction("تغییر واحد پول",async()=>await SetCurrencyAsync(currency));
+        AddAction("ورود به حساب کالیا",async()=>await LoginKaliiaAsync());
+        AddAction("وضعیت حساب و اشتراک",async()=>await ShowKaliiaStatusAsync());
+        AddAction("شروع دوره آزمایشی",async()=>await StartKaliiaTrialAsync());
+        AddAction("خروج از حساب کالیا",async()=>await LogoutKaliiaAsync());
         var themePicker=new ComboBox{Width=170,Margin=new Thickness(4),Padding=new Thickness(6),ItemsSource=new[]{"سرمه‌ای نئونی","تیره ساده","روشن"},SelectedItem=theme};
         ActionPanel.Children.Add(themePicker);
         AddAction("اعمال تم",async()=>await SetThemeAsync(themePicker.SelectedItem?.ToString()??"سرمه‌ای نئونی"));
@@ -157,6 +172,40 @@ public partial class MainWindow : Window
         PageSubtitle.Text=$"تنظیمات محلی برنامه | تم: {theme} | واحد پول: {currency}";
     }
 
+    private async Task LoginKaliiaAsync()
+    {
+        var email=Interaction.InputBox("ایمیل حساب کالیا سافت","ورود به حساب کالیا");
+        if(string.IsNullOrWhiteSpace(email))return;
+        var password=PromptPassword("رمز حساب کالیا سافت","ورود به حساب کالیا");
+        if(string.IsNullOrEmpty(password))return;
+        await _account.SignInAsync(email.Trim(),password,_http);
+        FooterStatus.Text=await _account.StatusTextAsync(_http);
+        MessageBox.Show("ورود به حساب انجام شد. وضعیت اشتراک در نوار پایین نمایش داده می‌شود.","حساب کالیا");
+        Settings_Click(this,new RoutedEventArgs());
+    }
+
+    private async Task ShowKaliiaStatusAsync()
+    {
+        var status=await _account.StatusTextAsync(_http);
+        FooterStatus.Text=status;
+        MessageBox.Show(status,"وضعیت حساب و اشتراک");
+    }
+
+    private async Task StartKaliiaTrialAsync()
+    {
+        await _account.StartTrialAsync(_http);
+        FooterStatus.Text=await _account.StatusTextAsync(_http);
+        MessageBox.Show("دوره آزمایشی فعال شد.","اشتراک کالیا");
+    }
+
+    private async Task LogoutKaliiaAsync()
+    {
+        if(MessageBox.Show("از حساب کالیا خارج شوید؟ ثبت و ویرایش اطلاعات تا ورود مجدد مسدود می‌شود.","خروج از حساب",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        await _account.LogoutAsync(_http);
+        FooterStatus.Text="از حساب کالیا خارج شده‌اید؛ برنامه در حالت فقط‌خواندنی است.";
+        Settings_Click(this,new RoutedEventArgs());
+    }
+
     private async Task SetPasswordAsync()
     {
         var password=PromptPassword("رمز جدید (حداقل ۶ کاراکتر)","تغییر رمز برنامه");
@@ -186,6 +235,7 @@ public partial class MainWindow : Window
 
     private async Task RunOperationAsync(object operation)
     {
+        await _account.EnsureFreshAsync(_http);
         var json=JsonSerializer.Serialize(operation);
         using var response=await _http.PostAsync("local/operation",new StringContent(json,Encoding.UTF8,"application/json"));
         var body=await response.Content.ReadAsStringAsync();
@@ -448,6 +498,7 @@ public partial class MainWindow : Window
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا نسخه پشتیبان را انتخاب کنید.");
         var filename=row["filename"].ToString()??"";
         if(MessageBox.Show($"پایگاه داده از نسخه «{filename}» بازیابی شود؟ ابتدا یک نسخه ایمنی از اطلاعات فعلی ساخته می‌شود.","تأیید بازیابی",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        await _account.EnsureFreshAsync(_http);
         using var response=await _http.PostAsync($"local/backups/{Uri.EscapeDataString(filename)}/restore",null);
         var body=await response.Content.ReadAsStringAsync();response.EnsureSuccessStatusCode();
         using var result=JsonDocument.Parse(body);
