@@ -6,7 +6,14 @@ using Microsoft.Data.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 1024 * 1024);
+#if DEBUG
+var testDataDirectory = Environment.GetEnvironmentVariable("SHOPMANAGER_TEST_DATA_DIR");
+var root = string.IsNullOrWhiteSpace(testDataDirectory)
+    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ShopManager")
+    : Path.GetFullPath(testDataDirectory);
+#else
 var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ShopManager");
+#endif
 Directory.CreateDirectory(root);
 var dbPath = Path.Combine(root, "shopmanager.sqlite3");
 var tokenPath = Path.Combine(root, "pairing_token.txt");
