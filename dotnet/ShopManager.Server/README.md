@@ -15,7 +15,7 @@ The Python implementation remains the fallback and must not be run at the same t
 - `GET /backups`: authenticated backup listing; `POST /backups`: loopback-only verified backup creation; loopback restore validates integrity and creates a safety backup first\n- Loopback-only `/local/operation`, `/local/devices`, and `/local/devices/{id}/revoke` for Windows master actions and device administration
 - Pairing and operation audit records; paired-device last-seen timestamps
 - Automatic verified backup if none exists, then at least once every 24 hours; retain latest 30 backups
-- Initial WPF desktop shell with dashboard, customer/item/repair lists, customer/item/repair creation, stock receipt, status/payment updates, backup listing/creation/restore, paired-device revocation, local settings, and Python-compatible PBKDF2 app-password verification\n- Windows CI restore, server build, WPF build, and runtime API smoke tests
+- Initial WPF desktop shell with dashboard, customer/item/repair lists, customer selection, searchable device-catalog selection, full repair-intake checklists (including keypad and physical-condition checks), item creation, stock receipt, status/payment updates, backup listing/creation/restore, paired-device revocation, local settings, and Python-compatible PBKDF2 app-password verification\n- Windows CI restore, server build, WPF build, and runtime API smoke tests
 
 ## Still to migrate
 
