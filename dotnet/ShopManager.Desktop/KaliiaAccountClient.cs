@@ -65,7 +65,7 @@ internal sealed class KaliiaAccountClient
     {
         if (string.IsNullOrWhiteSpace(_accessToken))
             throw new InvalidOperationException("برای ثبت یا ویرایش اطلاعات، ابتدا وارد حساب کالیا سافت شوید.");
-        if (_expiresAt <= DateTimeOffset.UtcNow.AddMinutes(5))
+        if (_expiresAt <= DateTimeOffset.UtcNow.AddMinutes(15))
             await RefreshAsync(server);
     }
 
