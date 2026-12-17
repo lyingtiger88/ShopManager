@@ -111,10 +111,11 @@ public partial class MainWindow : Window
 
     private async void Settings_Click(object sender,RoutedEventArgs e)
     {
+        SetRecordsMode();
         using var response=await _http.GetAsync("local/settings");response.EnsureSuccessStatusCode();
         using var settings=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var currency=settings.RootElement.TryGetProperty("currency",out var value)?value.GetString()??"تومان":"تومان";
-        var theme=settings.RootElement.TryGetProperty("theme",out var themeValue)?themeValue.GetString()??"سرمه‌ای نئونی":"سرمه‌ای نئونی";
+        var theme=settings.RootElement.TryGetProperty("theme",out var themeValue)?themeValue.GetString()??"روشن":"روشن";
         PageTitle.Text="تنظیمات";PageSubtitle.Text="تنظیمات محلی برنامه";ActionPanel.Children.Clear();
         var table=new DataTable();table.Columns.Add("تنظیم");table.Columns.Add("مقدار");
         foreach(var property in settings.RootElement.EnumerateObject())if(property.Name!="password_hash")table.Rows.Add(property.Name,property.Value.GetString());
@@ -128,14 +129,14 @@ public partial class MainWindow : Window
         AddAction("خروج از حساب کالیا",async()=>await LogoutKaliiaAsync());
         var themePicker=new ComboBox{Width=170,Margin=new Thickness(4),Padding=new Thickness(6),ItemsSource=new[]{"سرمه‌ای نئونی","تیره ساده","روشن"},SelectedItem=theme};
         ActionPanel.Children.Add(themePicker);
-        AddAction("اعمال تم",async()=>await SetThemeAsync(themePicker.SelectedItem?.ToString()??"سرمه‌ای نئونی"));
+        AddAction("اعمال تم",async()=>await SetThemeAsync(themePicker.SelectedItem?.ToString()??"روشن"));
     }
 
     private async Task LoadAndApplyThemeAsync()
     {
         using var response=await _http.GetAsync("local/settings");response.EnsureSuccessStatusCode();
         using var settings=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var theme=settings.RootElement.TryGetProperty("theme",out var value)?value.GetString()??"سرمه‌ای نئونی":"سرمه‌ای نئونی";
+        var theme=settings.RootElement.TryGetProperty("theme",out var value)?value.GetString()??"روشن":"روشن";
         ApplyTheme(theme);
     }
 
@@ -191,7 +192,7 @@ public partial class MainWindow : Window
         using var response=await _http.GetAsync("local/settings");response.EnsureSuccessStatusCode();
         using var settings=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var currency=settings.RootElement.TryGetProperty("currency",out var value)?value.GetString()??"تومان":"تومان";
-        var theme=settings.RootElement.TryGetProperty("theme",out var themeValue)?themeValue.GetString()??"سرمه‌ای نئونی":"سرمه‌ای نئونی";
+        var theme=settings.RootElement.TryGetProperty("theme",out var themeValue)?themeValue.GetString()??"روشن":"روشن";
         PageSubtitle.Text=$"تنظیمات محلی برنامه | تم: {theme} | واحد پول: {currency}";
     }
 
@@ -217,8 +218,7 @@ public partial class MainWindow : Window
     private async Task StartKaliiaTrialAsync()
     {
         await _account.StartTrialAsync(_http);
-        FooterStatus.Text=await _account.StatusTextAsync(_http);
-        MessageBox.Show("دوره آزمایشی فعال شد.","اشتراک کالیا");
+        FooterStatus.Text=await _account.StatusTextAsync(_http);        MessageBox.Show("دوره آزمایشی فعال شد.","اشتراک کالیا");
     }
 
     private async Task LogoutKaliiaAsync()
@@ -283,6 +283,7 @@ public partial class MainWindow : Window
 
     private void ShowTable(string title,string subtitle,string collection)
     {
+        SetRecordsMode();
         PageTitle.Text=title;PageSubtitle.Text=subtitle;ActionPanel.Children.Clear();
         var rows=_snapshot!.RootElement.GetProperty(collection);
         RecordsGrid.ItemsSource=ToTable(rows).DefaultView;
@@ -296,18 +297,7 @@ public partial class MainWindow : Window
 
     private async Task DashboardAsync()
     {
-        await RefreshSnapshotAsync();
-        PageTitle.Text="داشبورد";PageSubtitle.Text="نمای کلی اطلاعات سیستم اصلی";ActionPanel.Children.Clear();
-        var root=_snapshot!.RootElement;
-        var customers=root.GetProperty("customers").GetArrayLength();
-        var items=root.GetProperty("items").GetArrayLength();
-        var jobs=root.GetProperty("jobs").GetArrayLength();
-        var panel=new StackPanel { Orientation=Orientation.Horizontal };
-        foreach(var (label,value) in new[]{("مشتریان",customers),("کالاها",items),("پرونده‌ها",jobs)})
-            panel.Children.Add(new Border { Background=(Brush)new BrushConverter().ConvertFrom("#172B43")!,CornerRadius=new CornerRadius(10),Padding=new Thickness(24),Margin=new Thickness(5),Child=new StackPanel { Children={new TextBlock{Text=label,Foreground=Brushes.LightSteelBlue},new TextBlock{Text=value.ToString(),FontSize=30,FontWeight=FontWeights.Bold,Foreground=Brushes.White}}}});
-        ActionPanel.Children.Add(panel);
-        RecordsGrid.ItemsSource=ToTable(root.GetProperty("jobs")).DefaultView;
-        FooterStatus.Text="اطلاعات از پایگاه داده اصلی خوانده شد.";
+        await RenderDashboardAsync();
     }
 
     private async Task LoadAsync(string title,string subtitle,string collection)
@@ -337,6 +327,7 @@ public partial class MainWindow : Window
     }
     private async void Reports_Click(object sender,RoutedEventArgs e)
     {
+        SetRecordsMode();
         await RefreshSnapshotAsync();
         var root=_snapshot!.RootElement;
         PageTitle.Text="گزارش‌ها";PageSubtitle.Text="گزارش‌های کلی فروشگاه و تعمیرگاه";ActionPanel.Children.Clear();
@@ -437,8 +428,7 @@ public partial class MainWindow : Window
     }
 
     private async Task OpenReportAsync(string htmlPath,string pdfPath)
-    {
-        if(await TryCreatePdfAsync(htmlPath,pdfPath))
+    {        if(await TryCreatePdfAsync(htmlPath,pdfPath))
             Process.Start(new ProcessStartInfo(pdfPath){UseShellExecute=true});
         else
             Process.Start(new ProcessStartInfo(htmlPath){UseShellExecute=true});
@@ -511,6 +501,7 @@ public partial class MainWindow : Window
 
     private async void Backups_Click(object sender,RoutedEventArgs e)
     {
+        SetRecordsMode();
         using var response=await _http.GetAsync("local/backups");response.EnsureSuccessStatusCode();
         using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         PageTitle.Text="پشتیبان‌گیری";PageSubtitle.Text="نسخه‌های پشتیبان تأییدشده";ActionPanel.Children.Clear();
@@ -539,6 +530,7 @@ public partial class MainWindow : Window
     }
     private async void Devices_Click(object sender,RoutedEventArgs e)
     {
+        SetRecordsMode();
         using var response=await _http.GetAsync("local/devices");response.EnsureSuccessStatusCode();
         using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         PageTitle.Text="دستگاه‌های متصل";PageSubtitle.Text="مدیریت دسترسی دستگاه‌ها";ActionPanel.Children.Clear();
@@ -657,8 +649,7 @@ public partial class MainWindow : Window
         return string.Join(" ",new[]{selectedBrand,selectedModel}.Where(x=>!string.IsNullOrWhiteSpace(x)));
     }
 
-    private sealed record CustomerOption(long Id,string Display);
-    private async Task<long?> PickCustomerAsync()
+    private sealed record CustomerOption(long Id,string Display);    private async Task<long?> PickCustomerAsync()
     {
         await RefreshSnapshotAsync();
         var options=_snapshot!.RootElement.GetProperty("customers").EnumerateArray()
