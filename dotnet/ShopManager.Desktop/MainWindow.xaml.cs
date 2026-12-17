@@ -30,11 +30,21 @@ public partial class MainWindow : Window
         {
             try
             {
+                var serverReady = await IsServerReady();
+                MasterStatus.Text = serverReady ? "سیستم اصلی متصل است" : "ارتباط با سیستم اصلی قطع است";
+                ConnectionStatus.Text = MasterStatus.Text;
+                if (!serverReady) throw new InvalidOperationException("ارتباط با سیستم اصلی قطع است.");
                 if (_account.IsSignedIn) await _account.EnsureFreshAsync(_http);
                 else await _account.RestoreAsync(_http);
-                FooterStatus.Text = await _account.StatusTextAsync(_http);
+                var licenseStatus = await _account.StatusTextAsync(_http);
+                FooterStatus.Text = licenseStatus;
+                SubscriptionStatus.Text = licenseStatus;
             }
-            catch { FooterStatus.Text = "نشست یا اشتراک کالیا نیازمند بررسی است؛ عملیات نوشتن موقتاً مسدود می‌شود."; }
+            catch
+            {
+                FooterStatus.Text = "نشست یا اشتراک کالیا نیازمند بررسی است؛ عملیات نوشتن موقتاً مسدود می‌شود.";
+                SubscriptionStatus.Text = "وضعیت اشتراک نیازمند بررسی است";
+            }
         };
         Loaded += async (_, _) => await StartAsync();
         Closed += (_, _) => { _licenseTimer.Stop(); if (_ownsServer && _serverProcess is { HasExited: false }) _serverProcess.Kill(true); _http.Dispose(); };
