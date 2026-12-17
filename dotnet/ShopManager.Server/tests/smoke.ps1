@@ -33,7 +33,7 @@ try {
     $androidConsumeBlocked = $false
     try {
         Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="consume"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; items=@(@{ item_id=$item.result.id; qty=1 }) } | ConvertTo-Json -Depth 5) | Out-Null
-    } catch { $androidConsumeBlocked = $true }
+    } catch { if ([int]$_.Exception.Response.StatusCode -eq 400) { $androidConsumeBlocked = $true } else { throw } }
     if (-not $androidConsumeBlocked) { throw "Paired Android device was allowed to consume stock without master approval." }
 
     $intake = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/operation" -ContentType "application/json" -Body (@{ kind="job_intake"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); job_id=$job.result.id; reported="Updated smoke test"; diagnosis="Test diagnosis"; estimate_parts=250; estimate_labor=500; power_state="روشن"; checks=@("صفحه نمایش"); physical_conditions=@("خط و خش") } | ConvertTo-Json -Depth 5)
