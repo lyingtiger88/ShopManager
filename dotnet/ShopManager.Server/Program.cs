@@ -71,6 +71,15 @@ app.MapGet("/local/devices", async (HttpContext ctx) =>
         return Denied();
     return Results.Json(new { devices = await Store.ListDevices(cs) });
 });
+app.MapPost("/local/backups/{filename}/restore", async (HttpContext ctx, string filename) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
+        return Denied();
+    try { return Results.Json(await Store.RestoreBackup(cs,root,filename)); }
+    catch (FileNotFoundException ex) { return Results.Json(new { error=ex.Message },statusCode:404); }
+    catch (ArgumentException ex) { return Results.Json(new { error=ex.Message },statusCode:400); }
+    catch (Exception ex) { return Results.Json(new { error="بازیابی نسخه پشتیبان ناموفق بود",detail=ex.Message },statusCode:500); }
+});
 app.MapPost("/local/devices/{id}/revoke", async (HttpContext ctx, string id) =>
 {
     if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
@@ -181,6 +190,36 @@ static class Store
         return Directory.GetFiles(dir,"shopmanager-master-*.sqlite3").Select(path=>new FileInfo(path))
             .OrderByDescending(file=>file.LastWriteTimeUtc)
             .Select(file=>new {filename=file.Name,size_bytes=file.Length,modified_at=file.LastWriteTime.ToString("yyyy-MM-ddTHH:mm:ss")}).ToList();
+    }
+    public static async Task<object> RestoreBackup(string cs,string root,string filename)
+    {
+        var name=Clip(filename,180);
+        if(name!=Path.GetFileName(name)||!name.StartsWith("shopmanager-master-",StringComparison.Ordinal)||!name.EndsWith(".sqlite3",StringComparison.Ordinal))
+            throw new ArgumentException("نام فایل پشتیبان معتبر نیست");
+        var dir=Path.GetFullPath(Path.Combine(root,"backups"));
+        var sourcePath=Path.GetFullPath(Path.Combine(dir,name));
+        if(!string.Equals(Path.GetDirectoryName(sourcePath),dir,StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("مسیر فایل پشتیبان معتبر نیست");
+        if(!File.Exists(sourcePath))throw new FileNotFoundException("نسخه پشتیبان انتخاب‌شده پیدا نشد");
+        var readOnlyCs=new SqliteConnectionStringBuilder{DataSource=sourcePath,Mode=SqliteOpenMode.ReadOnly}.ToString();
+        await using(var verify=new SqliteConnection(readOnlyCs)){
+            await verify.OpenAsync();
+            await using var integrity=verify.CreateCommand();integrity.CommandText="PRAGMA integrity_check";
+            if(Convert.ToString(await integrity.ExecuteScalarAsync())!="ok")throw new ArgumentException("فایل پشتیبان سالم نیست");
+            await using var tables=verify.CreateCommand();tables.CommandText="SELECT name FROM sqlite_master WHERE type='table'";
+            var found=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using(var rd=await tables.ExecuteReaderAsync())while(await rd.ReadAsync())found.Add(rd.GetString(0));
+            var required=new[]{"customers","items","jobs","job_items","stock_log","app_settings","paired_devices","sync_operations","sync_audit"};
+            if(required.Any(table=>!found.Contains(table)))throw new ArgumentException("فایل انتخاب‌شده متعلق به پایگاه داده کامل ShopManager نیست");
+        }
+        await CreateBackup(cs,root);
+        var safety=Directory.GetFiles(dir,"shopmanager-master-*.sqlite3").Select(path=>new FileInfo(path)).OrderByDescending(file=>file.LastWriteTimeUtc).First().Name;
+        await using var source=new SqliteConnection(readOnlyCs);await source.OpenAsync();
+        await using var target=new SqliteConnection(cs);await target.OpenAsync();
+        source.BackupDatabase(target);
+        await using var check=target.CreateCommand();check.CommandText="PRAGMA integrity_check";
+        if(Convert.ToString(await check.ExecuteScalarAsync())!="ok")throw new InvalidOperationException("بررسی سلامت پایگاه داده پس از بازیابی ناموفق بود");
+        return new {restored=name,safety_backup=safety,integrity="ok"};
     }
     public static async Task<object> CreateBackup(string cs,string root)
     {
