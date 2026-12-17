@@ -1,7 +1,10 @@
 $ErrorActionPreference = "Stop"
-$project = Join-Path $PSScriptRoot "..\bin\Release\net10.0\ShopManager.Server.dll"
-$process = Start-Process dotnet -ArgumentList @($project) -PassThru -WindowStyle Hidden
+$project = Join-Path $PSScriptRoot "..\bin\Debug\net10.0\ShopManager.Server.dll"
+$previousTestLicense = $env:SHOPMANAGER_TEST_LICENSE
+Remove-Item Env:SHOPMANAGER_TEST_LICENSE -ErrorAction SilentlyContinue
+$process = $null
 try {
+    $process = Start-Process dotnet -ArgumentList @($project) -PassThru -WindowStyle Hidden
     $health = $null
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 1
@@ -14,6 +17,25 @@ try {
     $pairCode = (Get-Content $tokenPath -Raw).Trim()
     $paired = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/pair" -ContentType "application/json" -Body (@{ pairing_code=$pairCode; device_name="CI smoke test" } | ConvertTo-Json)
     $headers = @{ "X-ShopManager-Token" = $paired.device_token }
+
+    $licenseBlocked = $false
+    try {
+        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="customer"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); first_name="Blocked"; last_name="Write"; phone="0000000000" } | ConvertTo-Json) | Out-Null
+    } catch {
+        if ([int]$_.Exception.Response.StatusCode -eq 403) { $licenseBlocked = $true } else { throw }
+    }
+    if (-not $licenseBlocked) { throw "An unlicensed session was allowed to write." }
+
+    Stop-Process -Id $process.Id -Force
+    $process = $null
+    $env:SHOPMANAGER_TEST_LICENSE = "1"
+    $process = Start-Process dotnet -ArgumentList @($project) -PassThru -WindowStyle Hidden
+    $health = $null
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Seconds 1
+        try { $health = Invoke-RestMethod "http://127.0.0.1:8765/health"; break } catch {}
+    }
+    if (-not $health -or $health.service -ne "ShopManager") { throw "Server did not restart for licensed API smoke tests." }
     Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/password/set" -ContentType "application/json" -Body (@{password="CI-password-123"} | ConvertTo-Json) | Out-Null
     $passwordGood = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/password/verify" -ContentType "application/json" -Body (@{password="CI-password-123"} | ConvertTo-Json)
     $passwordBad = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/password/verify" -ContentType "application/json" -Body (@{password="wrong-password"} | ConvertTo-Json)
@@ -84,4 +106,6 @@ try {
 }
 finally {
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+    if ($null -eq $previousTestLicense) { Remove-Item Env:SHOPMANAGER_TEST_LICENSE -ErrorAction SilentlyContinue }
+    else { $env:SHOPMANAGER_TEST_LICENSE = $previousTestLicense }
 }
