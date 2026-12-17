@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Media;
 
 namespace ShopManager.Desktop;
@@ -178,22 +177,14 @@ public partial class MainWindow
         var clauses = new List<string>();
         if (_dashboardStatus != "all")
             clauses.Add($"[Status] = '{_dashboardStatus.Replace("'", "''")}'");
-        view.RowFilter = string.Join(" AND ", clauses);
         var search = _dashboardSearch.Trim();
-        var count = 0;
-        foreach (DataRowView row in view)
+        if (search.Length > 0)
         {
-            var visible = search.Length == 0 || Convert.ToString(row["SearchText"])?.Contains(search, StringComparison.CurrentCultureIgnoreCase) == true;
-            if (visible) count++;
+            var escaped = search.Replace("'", "''").Replace("[", "[[]").Replace("%", "[%]").Replace("*", "[*]");
+            clauses.Add($"[SearchText] LIKE '%{escaped}%'");
         }
-        DashboardRepairCount.Text = $"{count:N0} مورد".Replace(",", "٬");
-        var collection = CollectionViewSource.GetDefaultView(DashboardRepairsGrid.ItemsSource);
-        collection.Filter = item =>
-        {
-            if (item is not DataRowView row) return true;
-            return search.Length == 0 || Convert.ToString(row["SearchText"])?.Contains(search, StringComparison.CurrentCultureIgnoreCase) == true;
-        };
-        collection.Refresh();
+        view.RowFilter = string.Join(" AND ", clauses);
+        DashboardRepairCount.Text = $"{view.Count:N0} مورد".Replace(",", "٬");
     }
 
     private void DashboardSearchBox_TextChanged(object sender, TextChangedEventArgs e)
