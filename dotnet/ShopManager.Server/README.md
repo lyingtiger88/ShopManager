@@ -1,14 +1,37 @@
 # ShopManager .NET server
 
-Initial migration stage: .NET 10 LAN master API with the existing SQLite database location and compatible core schema.
+.NET 10 migration of the ShopManager LAN master API. The service uses the same Windows data directory and SQLite filename as the Python master:
 
-Implemented in this stage:
-- health check
-- device pairing and hashed per-device tokens
-- authenticated snapshot read model
-- idempotent customer, payment and status operations
+`%APPDATA%\ShopManager\shopmanager.sqlite3`
 
-Not yet migrated: Windows desktop UI, inventory/item/job creation operations, intake PDF/PNG, invoices, licensing, backup/restore and device administration. The Python application remains the production fallback. Do not run both master services against the same live database until concurrency and backup tests are complete.
+The Python implementation remains the fallback and must not be run at the same time against the live database until the migration is complete and the backup/restore procedure has been validated.
 
-Requires .NET 10 SDK. Run:
+## Implemented
+
+- `GET /health`
+- `POST /pair`: per-device random token, stored as SHA-256 hash
+- `GET /snapshot`: authenticated master read model
+- `POST /operation`: idempotent operations for customer creation, item creation, repair creation/intake, stock receipt/consumption, job totals/status/payment, customer update/delete, and repair update/delete
+- `GET /backups` and `POST /backups`: list and create verified SQLite backups
+- Pairing and operation audit records; paired-device last-seen timestamps
+- Automatic verified backup if none exists, then at least once every 24 hours; retain latest 30 backups
+- Windows CI restore, build, and runtime API smoke tests
+
+## Still to migrate
+
+- Windows desktop UI and its complete workflows
+- Intake PDF/PNG archive and invoice generation/export
+- Licensing/account session integration
+- Device administration UI (list/revoke)
+- Verified restore workflow and migration of existing databases on real customer installations
+- Android end-to-end compatibility tests on a real device/network
+
+## Development
+
+Requires .NET 10 SDK.
+
+```powershell
 dotnet run --project dotnet/ShopManager.Server/ShopManager.Server.csproj
+```
+
+The server listens on port 8765. Pairing tokens are created at startup in `%APPDATA%\ShopManager\pairing_token.txt`. Use a trusted private LAN only; HTTPS/TLS must be added before exposing the service beyond a private network.
