@@ -37,6 +37,7 @@ public partial class MainWindow : Window
             if (!await IsServerReady()) throw new InvalidOperationException("سرویس اصلی ShopManager اجرا نشد.");
             ConnectionStatus.Text = "سیستم اصلی متصل است";
             if(!await RequirePasswordAsync()){Close();return;}
+            await LoadAndApplyThemeAsync();
             await DashboardAsync();
         }
         catch (Exception ex) { ConnectionStatus.Text = "خطای اتصال"; MessageBox.Show(ex.Message,"ShopManager",MessageBoxButton.OK,MessageBoxImage.Error); }
@@ -97,12 +98,63 @@ public partial class MainWindow : Window
         using var response=await _http.GetAsync("local/settings");response.EnsureSuccessStatusCode();
         using var settings=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var currency=settings.RootElement.TryGetProperty("currency",out var value)?value.GetString()??"تومان":"تومان";
+        var theme=settings.RootElement.TryGetProperty("theme",out var themeValue)?themeValue.GetString()??"سرمه‌ای نئونی":"سرمه‌ای نئونی";
         PageTitle.Text="تنظیمات";PageSubtitle.Text="تنظیمات محلی برنامه";ActionPanel.Children.Clear();
         var table=new DataTable();table.Columns.Add("تنظیم");table.Columns.Add("مقدار");
         foreach(var property in settings.RootElement.EnumerateObject())if(property.Name!="password_hash")table.Rows.Add(property.Name,property.Value.GetString());
         RecordsGrid.ItemsSource=table.DefaultView;
         AddAction("تغییر رمز برنامه",async()=>await SetPasswordAsync());
         AddAction("تغییر واحد پول",async()=>await SetCurrencyAsync(currency));
+        var themePicker=new ComboBox{Width=170,Margin=new Thickness(4),Padding=new Thickness(6),ItemsSource=new[]{"سرمه‌ای نئونی","تیره ساده","روشن"},SelectedItem=theme};
+        ActionPanel.Children.Add(themePicker);
+        AddAction("اعمال تم",async()=>await SetThemeAsync(themePicker.SelectedItem?.ToString()??"سرمه‌ای نئونی"));
+    }
+
+    private async Task LoadAndApplyThemeAsync()
+    {
+        using var response=await _http.GetAsync("local/settings");response.EnsureSuccessStatusCode();
+        using var settings=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var theme=settings.RootElement.TryGetProperty("theme",out var value)?value.GetString()??"سرمه‌ای نئونی":"سرمه‌ای نئونی";
+        ApplyTheme(theme);
+    }
+
+    private async Task SetThemeAsync(string theme)
+    {
+        if(theme is not ("سرمه‌ای نئونی" or "تیره ساده" or "روشن"))
+            throw new InvalidOperationException("تم انتخاب‌شده معتبر نیست.");
+        await RunOperationAsync(new{kind="settings_set",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),key="theme",value=theme});
+        ApplyTheme(theme);
+        MessageBox.Show("تم برنامه اعمال و ذخیره شد.","ShopManager");
+        await SettingsRefreshAsync();
+    }
+
+    private void ApplyTheme(string theme)
+    {
+        var palette=theme switch{
+            "تیره ساده"=>(Background:Color.FromRgb(23,27,34),Panel:Color.FromRgb(37,44,54),Text:Color.FromRgb(243,247,255),Sidebar:Color.FromRgb(15,18,24)),
+            "روشن"=>(Background:Color.FromRgb(237,242,248),Panel:Colors.White,Text:Color.FromRgb(25,39,58),Sidebar:Color.FromRgb(220,229,240)),
+            _=>(Background:Color.FromRgb(6,24,43),Panel:Color.FromRgb(11,34,57),Text:Color.FromRgb(243,247,255),Sidebar:Color.FromRgb(8,16,29))
+        };
+        Background=new SolidColorBrush(palette.Background);
+        RootLayout.Background=new SolidColorBrush(palette.Background);
+        Sidebar.Background=new SolidColorBrush(palette.Sidebar);
+        RecordsGrid.Background=new SolidColorBrush(palette.Panel);
+        RecordsGrid.Foreground=new SolidColorBrush(palette.Text);
+        RecordsGrid.RowBackground=new SolidColorBrush(palette.Panel);
+        RecordsGrid.AlternatingRowBackground=new SolidColorBrush(palette.Background);
+        PageTitle.Foreground=new SolidColorBrush(palette.Text);
+        PageSubtitle.Foreground=new SolidColorBrush(palette.Text);
+        ConnectionStatus.Foreground=new SolidColorBrush(palette.Text);
+        FooterStatus.Foreground=new SolidColorBrush(palette.Text);
+    }
+
+    private async Task SettingsRefreshAsync()
+    {
+        using var response=await _http.GetAsync("local/settings");response.EnsureSuccessStatusCode();
+        using var settings=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var currency=settings.RootElement.TryGetProperty("currency",out var value)?value.GetString()??"تومان":"تومان";
+        var theme=settings.RootElement.TryGetProperty("theme",out var themeValue)?themeValue.GetString()??"سرمه‌ای نئونی":"سرمه‌ای نئونی";
+        PageSubtitle.Text=$"تنظیمات محلی برنامه | تم: {theme} | واحد پول: {currency}";
     }
 
     private async Task SetPasswordAsync()
