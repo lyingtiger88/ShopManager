@@ -36,6 +36,7 @@ public partial class MainWindow : Window
             for (var i=0;i<30;i++) { await Task.Delay(700); if (await IsServerReady()) break; }
             if (!await IsServerReady()) throw new InvalidOperationException("سرویس اصلی ShopManager اجرا نشد.");
             ConnectionStatus.Text = "سیستم اصلی متصل است";
+            if(!await RequirePasswordAsync()){Close();return;}
             await DashboardAsync();
         }
         catch (Exception ex) { ConnectionStatus.Text = "خطای اتصال"; MessageBox.Show(ex.Message,"ShopManager",MessageBoxButton.OK,MessageBoxImage.Error); }
@@ -71,6 +72,58 @@ public partial class MainWindow : Window
             _serverProcess=Process.Start(new ProcessStartInfo("dotnet",$"\"{serverDll}\""){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=serverDirectory});
         else throw new FileNotFoundException("فایل سرویس .NET پیدا نشد.",serverExe);
         _ownsServer=_serverProcess is not null;
+    }
+
+    private async Task<bool> RequirePasswordAsync()
+    {
+        using var response=await _http.GetAsync("local/settings");response.EnsureSuccessStatusCode();
+        using var settings=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        if(!settings.RootElement.TryGetProperty("password_hash",out var hash)||string.IsNullOrEmpty(hash.GetString()))return true;
+        for(var attempt=1;attempt<=3;attempt++){
+            var password=Interaction.InputBox($"رمز برنامه را وارد کنید (تلاش {attempt} از ۳)","ShopManager");
+            if(string.IsNullOrEmpty(password))return false;
+            var body=JsonSerializer.Serialize(new{password});
+            using var verify=await _http.PostAsync("local/password/verify",new StringContent(body,Encoding.UTF8,"application/json"));
+            verify.EnsureSuccessStatusCode();
+            using var result=JsonDocument.Parse(await verify.Content.ReadAsStringAsync());
+            if(result.RootElement.GetProperty("valid").GetBoolean())return true;
+            MessageBox.Show("رمز برنامه صحیح نیست.","ورود ناموفق",MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
+        return false;
+    }
+
+    private async void Settings_Click(object sender,RoutedEventArgs e)
+    {
+        using var response=await _http.GetAsync("local/settings");response.EnsureSuccessStatusCode();
+        using var settings=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var currency=settings.RootElement.TryGetProperty("currency",out var value)?value.GetString()??"تومان":"تومان";
+        PageTitle.Text="تنظیمات";PageSubtitle.Text="تنظیمات محلی برنامه";ActionPanel.Children.Clear();
+        var table=new DataTable();table.Columns.Add("تنظیم");table.Columns.Add("مقدار");
+        foreach(var property in settings.RootElement.EnumerateObject())if(property.Name!="password_hash")table.Rows.Add(property.Name,property.Value.GetString());
+        RecordsGrid.ItemsSource=table.DefaultView;
+        AddAction("تغییر رمز برنامه",async()=>await SetPasswordAsync());
+        AddAction("تغییر واحد پول",async()=>await SetCurrencyAsync(currency));
+    }
+
+    private async Task SetPasswordAsync()
+    {
+        var password=Interaction.InputBox("رمز جدید (حداقل ۶ کاراکتر)","تغییر رمز برنامه");
+        if(password.Length<6)throw new InvalidOperationException("رمز برنامه باید حداقل ۶ کاراکتر باشد.");
+        var confirm=Interaction.InputBox("تکرار رمز جدید","تغییر رمز برنامه");
+        if(password!=confirm)throw new InvalidOperationException("تکرار رمز با رمز جدید یکسان نیست.");
+        var body=JsonSerializer.Serialize(new{password});
+        using var response=await _http.PostAsync("local/password/set",new StringContent(body,Encoding.UTF8,"application/json"));
+        response.EnsureSuccessStatusCode();
+        MessageBox.Show("رمز برنامه ذخیره شد.","ShopManager");
+        Settings_Click(this,new RoutedEventArgs());
+    }
+
+    private async Task SetCurrencyAsync(string current)
+    {
+        var currency=Interaction.InputBox("واحد پول (مثلاً تومان یا ریال)","واحد پول",current);
+        if(string.IsNullOrWhiteSpace(currency))return;
+        await RunOperationAsync(new{kind="settings_set",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),key="currency",value=currency});
+        Settings_Click(this,new RoutedEventArgs());
     }
 
     private async Task<JsonDocument> SnapshotAsync()
