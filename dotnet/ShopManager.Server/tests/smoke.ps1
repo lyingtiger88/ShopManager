@@ -68,7 +68,15 @@ try {
     if ($backup.integrity -ne "ok" -or $backup.size_bytes -le 0) { throw "Verified database backup failed." }
     $backupList = Invoke-RestMethod -Uri "http://127.0.0.1:8765/backups" -Headers $headers
     if (-not ($backupList.backups | Where-Object { $_.filename -eq $backup.filename })) { throw "Backup listing failed." }
-    Write-Host "Runtime API smoke test passed: pairing, device listing/revocation, customer, idempotency, item, stock receipt, job intake, Android stock-consumption restriction, inventory consumption, job totals, status, payment, snapshot, verified backup."
+
+    $extraSku = "RESTORE-" + [guid]::NewGuid().ToString("N").Substring(0,8)
+    $extraItem = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/operation" -ContentType "application/json" -Body (@{ kind="item"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); sku=$extraSku; name="Restore verification item"; qty=1; cost=1; price=2 } | ConvertTo-Json)
+    if (-not $extraItem.ok) { throw "Restore verification setup failed." }
+    $restored = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/backups/$($backup.filename)/restore"
+    if ($restored.integrity -ne "ok" -or $restored.safety_backup -eq $backup.filename) { throw "Verified database restore failed." }
+    $afterRestore = Invoke-RestMethod -Uri "http://127.0.0.1:8765/local/snapshot"
+    if ($afterRestore.items | Where-Object { $_.sku -eq $extraSku }) { throw "Restore did not revert the post-backup item." }
+    Write-Host "Runtime API smoke test passed: pairing, device listing/revocation, customer, idempotency, item, stock receipt, job intake, Android stock-consumption restriction, inventory consumption, job totals, status, payment, snapshot, verified backup and restore."
 }
 finally {
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
