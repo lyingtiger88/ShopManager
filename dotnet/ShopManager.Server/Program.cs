@@ -241,11 +241,15 @@ static class Store
         }
         await CreateBackup(cs,root);
         var safety=Directory.GetFiles(dir,"shopmanager-master-*.sqlite3").Select(path=>new FileInfo(path)).OrderByDescending(file=>file.LastWriteTimeUtc).First().Name;
-        await using var source=new SqliteConnection(readOnlyCs);await source.OpenAsync();
-        await using var target=new SqliteConnection(cs);await target.OpenAsync();
-        source.BackupDatabase(target);
-        await using var check=target.CreateCommand();check.CommandText="PRAGMA integrity_check";
-        if(Convert.ToString(await check.ExecuteScalarAsync())!="ok")throw new InvalidOperationException("بررسی سلامت پایگاه داده پس از بازیابی ناموفق بود");
+        await using(var source=new SqliteConnection(readOnlyCs)){
+            await source.OpenAsync();
+            await using(var target=new SqliteConnection(cs)){
+                await target.OpenAsync();source.BackupDatabase(target);
+                await using var check=target.CreateCommand();check.CommandText="PRAGMA integrity_check";
+                if(Convert.ToString(await check.ExecuteScalarAsync())!="ok")throw new InvalidOperationException("بررسی سلامت پایگاه داده پس از بازیابی ناموفق بود");
+            }
+        }
+        await Initialize(cs);
         return new {restored=name,safety_backup=safety,integrity="ok"};
     }
     public static async Task<object> CreateBackup(string cs,string root)
