@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 1024 * 1024);
 var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ShopManager");
 Directory.CreateDirectory(root);
 var dbPath = Path.Combine(root, "shopmanager.sqlite3");
@@ -14,6 +15,12 @@ builder.Services.AddHostedService(_ => new BackupWorker(cs, root));
 await Store.Initialize(cs);
 await PairToken.Get(tokenPath); // Create the pairing token before serving, matching the Python master.
 var app = builder.Build();
+app.Use(async (context,next) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    await next();
+});
 
 app.MapGet("/health", () => Results.Json(new { service = "ShopManager", implementation = "dotnet", role = "master", database_authority = "master", pairing_required = true }));
 app.MapPost("/pair", async (PairRequest request) =>
