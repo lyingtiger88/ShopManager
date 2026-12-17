@@ -1,0 +1,154 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+var builder = WebApplication.CreateBuilder(args);
+var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ShopManager");
+Directory.CreateDirectory(root);
+var dbPath = Path.Combine(root, "shopmanager.sqlite3");
+var tokenPath = Path.Combine(root, "pairing_token.txt");
+var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = true }.ToString();
+await Store.Initialize(cs);
+var app = builder.Build();
+
+app.MapGet("/health", () => Results.Json(new { service = "ShopManager", role = "master", database_authority = "master", pairing_required = true }));
+app.MapPost("/pair", async (PairRequest request) =>
+{
+    var expected = await PairToken.Get(tokenPath);
+    if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(request.PairingCode ?? ""), Encoding.UTF8.GetBytes(expected)))
+        return Results.Json(new { error = "کد جفت‌سازی صحیح نیست" }, statusCode: 401);
+    var id = Guid.NewGuid().ToString("N");
+    var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(36)).TrimEnd('=').Replace('+','-').Replace('/','_');
+    await using var db = new SqliteConnection(cs); await db.OpenAsync();
+    await using var cmd = db.CreateCommand();
+    cmd.CommandText = "INSERT INTO paired_devices(id,name,token_hash,created_at) VALUES($id,$name,$hash,$now)";
+    cmd.Parameters.AddWithValue("$id", id); cmd.Parameters.AddWithValue("$name", Clean(request.DeviceName,80));
+    cmd.Parameters.AddWithValue("$hash", Hash(token)); cmd.Parameters.AddWithValue("$now", DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+    await cmd.ExecuteNonQueryAsync();
+    return Results.Json(new { device_id = id, device_token = token, device_name = Clean(request.DeviceName,80) });
+});
+app.MapGet("/snapshot", async (HttpContext ctx) =>
+{
+    var device = await Auth(ctx, cs);
+    if (device is null) return Denied();
+    return Results.Json(await Store.Snapshot(cs));
+});
+app.MapPost("/operation", async (HttpContext ctx, JsonElement operation) =>
+{
+    var device = await Auth(ctx, cs);
+    if (device is null) return Denied();
+    try { return Results.Json(new { ok = true, result = await Store.Apply(cs, operation, device.Id) }); }
+    catch (ArgumentException ex) { return Results.Json(new { ok = false, error = ex.Message }, statusCode: 400); }
+});
+app.Run("http://0.0.0.0:8765");
+
+static IResult Denied() => Results.Json(new { error = "دستگاه جفت‌سازی نشده یا دسترسی آن لغو شده است" }, statusCode: 401);
+static string Clean(string? s, int max) { var v = (s ?? "").Trim(); return v.Length > max ? v[..max] : v; }
+static string Hash(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
+static async Task<Device?> Auth(HttpContext ctx, string cs)
+{
+    var token = ctx.Request.Headers["X-ShopManager-Token"].ToString();
+    if (string.IsNullOrWhiteSpace(token)) return null;
+    await using var db = new SqliteConnection(cs); await db.OpenAsync();
+    await using var cmd = db.CreateCommand();
+    cmd.CommandText = "SELECT id,name FROM paired_devices WHERE token_hash=$hash AND revoked=0";
+    cmd.Parameters.AddWithValue("$hash", Hash(token));
+    await using var rd = await cmd.ExecuteReaderAsync();
+    if (!await rd.ReadAsync()) return null;
+    return new Device(rd.GetString(0), rd.GetString(1));
+}
+record Device(string Id, string Name);
+record PairRequest(string? PairingCode, string? DeviceName);
+
+static class PairToken
+{
+    public static async Task<string> Get(string path)
+    {
+        if (File.Exists(path)) return (await File.ReadAllTextAsync(path)).Trim();
+        var value = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+','-').Replace('/','_');
+        await File.WriteAllTextAsync(path, value);
+        return value;
+    }
+}
+
+static class Store
+{
+    public static async Task Initialize(string cs)
+    {
+        await using var db = new SqliteConnection(cs); await db.OpenAsync();
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+        CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY,name TEXT NOT NULL,first_name TEXT DEFAULT '',last_name TEXT DEFAULT '',phone TEXT DEFAULT '',address TEXT DEFAULT '',notes TEXT DEFAULT '',client_ref TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,sku TEXT UNIQUE,name TEXT NOT NULL,qty INTEGER NOT NULL DEFAULT 0 CHECK(qty>=0),cost INTEGER NOT NULL DEFAULT 0 CHECK(cost>=0),price INTEGER NOT NULL DEFAULT 0 CHECK(price>=0));
+        CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,order_code TEXT UNIQUE,client_ref TEXT UNIQUE,customer_id INTEGER NOT NULL REFERENCES customers(id),device TEXT NOT NULL DEFAULT '',problem TEXT DEFAULT '',intake_checks TEXT NOT NULL DEFAULT '[]',diagnosed_fault TEXT DEFAULT '',estimate_parts INTEGER NOT NULL DEFAULT 0,estimate_labor INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'در انتظار',labor INTEGER NOT NULL DEFAULT 0,discount INTEGER NOT NULL DEFAULT 0,paid INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,notes TEXT DEFAULT '',power_state TEXT NOT NULL DEFAULT '',physical_condition TEXT NOT NULL DEFAULT '[]');
+        CREATE TABLE IF NOT EXISTS job_items(id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL REFERENCES jobs(id),item_id INTEGER NOT NULL REFERENCES items(id),qty INTEGER NOT NULL CHECK(qty>0),unit_price INTEGER NOT NULL,unit_cost INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS stock_log(id INTEGER PRIMARY KEY,item_id INTEGER NOT NULL REFERENCES items(id),change_qty INTEGER NOT NULL,reason TEXT NOT NULL,created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS paired_devices(id TEXT PRIMARY KEY,name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT,revoked INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS sync_operations(operation_id TEXT PRIMARY KEY,device_id TEXT NOT NULL,kind TEXT NOT NULL,result_json TEXT NOT NULL,created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sync_audit(id INTEGER PRIMARY KEY,device_id TEXT NOT NULL,action TEXT NOT NULL,operation_id TEXT,created_at TEXT NOT NULL);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_order_code ON jobs(order_code);
+        """;
+        await cmd.ExecuteNonQueryAsync();
+        await AddColumn(db,"customers","first_name","TEXT DEFAULT ''");
+        await AddColumn(db,"customers","last_name","TEXT DEFAULT ''");
+        await AddColumn(db,"customers","client_ref","TEXT");
+        foreach (var col in new[] { ("client_ref","TEXT"),("order_code","TEXT"),("intake_checks","TEXT NOT NULL DEFAULT '[]'"),("diagnosed_fault","TEXT DEFAULT ''"),("estimate_parts","INTEGER NOT NULL DEFAULT 0"),("estimate_labor","INTEGER NOT NULL DEFAULT 0"),("power_state","TEXT NOT NULL DEFAULT ''"),("physical_condition","TEXT NOT NULL DEFAULT '[]'") })
+            await AddColumn(db,"jobs",col.Item1,col.Item2);
+    }
+    static async Task AddColumn(SqliteConnection db,string table,string column,string definition)
+    {
+        await using var q=db.CreateCommand(); q.CommandText=$"PRAGMA table_info({table})";
+        await using var rd=await q.ExecuteReaderAsync();
+        while(await rd.ReadAsync()) if(rd.GetString(1)==column) return;
+        await rd.DisposeAsync();
+        await using var alter=db.CreateCommand(); alter.CommandText=$"ALTER TABLE {table} ADD COLUMN {column} {definition}";
+        await alter.ExecuteNonQueryAsync();
+    }
+    public static async Task<object> Snapshot(string cs)
+    {
+        await using var db=new SqliteConnection(cs); await db.OpenAsync();
+        return new { role="master", database_authority="master",
+            customers=await Rows(db,"SELECT id,name,first_name,last_name,phone,address,notes,client_ref FROM customers ORDER BY id DESC"),
+            items=await Rows(db,"SELECT id,sku,name,qty,cost,price FROM items ORDER BY id DESC"),
+            jobs=await Rows(db,"SELECT j.*,c.name AS customer_name,c.first_name,c.last_name,c.phone,c.address FROM jobs j JOIN customers c ON c.id=j.customer_id ORDER BY j.id DESC"),
+            stock_log=await Rows(db,"SELECT s.*,i.sku,i.name AS item_name FROM stock_log s JOIN items i ON i.id=s.item_id ORDER BY s.id DESC"),
+            job_items=await Rows(db,"SELECT ji.*,i.sku,i.name AS item_name FROM job_items ji JOIN items i ON i.id=ji.item_id ORDER BY ji.id DESC"),
+            server_time=DateTimeOffset.UtcNow };
+    }
+    static async Task<List<Dictionary<string,object?>>> Rows(SqliteConnection db,string sql)
+    {
+        var rows=new List<Dictionary<string,object?>>(); await using var cmd=db.CreateCommand();cmd.CommandText=sql;
+        await using var rd=await cmd.ExecuteReaderAsync();
+        while(await rd.ReadAsync()){var row=new Dictionary<string,object?>();for(int i=0;i<rd.FieldCount;i++)row[rd.GetName(i)]=rd.IsDBNull(i)?null:rd.GetValue(i);rows.Add(row);}
+        return rows;
+    }
+    public static async Task<object> Apply(string cs,JsonElement op,string device)
+    {
+        string Get(string key,string fallback="")=>op.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??fallback:fallback;
+        if(op.ValueKind!=JsonValueKind.Object)throw new ArgumentException("اطلاعات درخواست معتبر نیست");
+        var id=Get("operation_id",Get("ref"));var reference=Get("ref");var kind=Get("kind");
+        if(id.Length<12||reference.Length<12)throw new ArgumentException("شناسه عملیات معتبر نیست");
+        await using var db=new SqliteConnection(cs);await db.OpenAsync();await using var tx=await db.BeginTransactionAsync();
+        await using(var prior=db.CreateCommand()){prior.Transaction=tx;prior.CommandText="SELECT result_json FROM sync_operations WHERE operation_id=$id";prior.Parameters.AddWithValue("$id",id);var old=await prior.ExecuteScalarAsync();if(old is string json){await tx.CommitAsync();return new {duplicate=true,result=JsonDocument.Parse(json).RootElement};}}
+        object result;
+        if(kind=="customer"){
+            var first=Get("first_name");var last=Get("last_name");var phone=Get("phone");
+            if(first.Length==0||last.Length==0||phone.Length==0)throw new ArgumentException("نام، نام خانوادگی و شماره تماس مشتری الزامی است");
+            await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="INSERT INTO customers(name,first_name,last_name,phone,address,client_ref) VALUES($name,$first,$last,$phone,$address,$ref);SELECT last_insert_rowid();";
+            c.Parameters.AddWithValue("$name",$"{first} {last}");c.Parameters.AddWithValue("$first",first);c.Parameters.AddWithValue("$last",last);c.Parameters.AddWithValue("$phone",phone);c.Parameters.AddWithValue("$address",Get("address"));c.Parameters.AddWithValue("$ref",reference);
+            result=new {id=Convert.ToInt64(await c.ExecuteScalarAsync()),duplicate=false};
+        } else if(kind=="job_status"||kind=="job_payment"){
+            var job=op.TryGetProperty("job_id",out var j)&&j.TryGetInt64(out var n)?n:0;
+            if(job<=0)throw new ArgumentException("پرونده معتبر نیست");
+            await using var c=db.CreateCommand();c.Transaction=tx;
+            if(kind=="job_payment"){var paid=op.GetProperty("paid").GetInt64();if(paid<0)throw new ArgumentException("مبلغ پرداخت معتبر نیست");c.CommandText="UPDATE jobs SET paid=$v WHERE id=$id";c.Parameters.AddWithValue("$v",paid);result=new {job_id=job,paid,duplicate=false};}
+            else{var status=Get("status");if(!new[]{"در انتظار","در حال تعمیر","تکمیل شده","تحویل شده"}.Contains(status))throw new ArgumentException("وضعیت پرونده معتبر نیست");c.CommandText="UPDATE jobs SET status=$v WHERE id=$id";c.Parameters.AddWithValue("$v",status);result=new {job_id=job,status,duplicate=false};}
+            c.Parameters.AddWithValue("$id",job);if(await c.ExecuteNonQueryAsync()==0)throw new ArgumentException("پرونده پیدا نشد");
+        } else if(kind=="consume") throw new ArgumentException("مصرف موجودی فقط با تأیید زنده سیستم اصلی مجاز است");
+        else throw new ArgumentException("این عملیات هنوز در نسخه .NET پیاده‌سازی نشده است");
+        await using(var save=db.CreateCommand()){save.Transaction=tx;save.CommandText="INSERT INTO sync_operations(operation_id,device_id,kind,result_json,created_at) VALUES($id,$device,$kind,$json,$now)";save.Parameters.AddWithValue("$id",id);save.Parameters.AddWithValue("$device",device);save.Parameters.AddWithValue("$kind",kind);save.Parameters.AddWithValue("$json",JsonSerializer.Serialize(result));save.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm"));await save.ExecuteNonQueryAsync();}
+        await tx.CommitAsync();return result;
+    }
+}
