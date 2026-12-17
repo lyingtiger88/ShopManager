@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -59,7 +60,7 @@ static async Task<Device?> Auth(HttpContext ctx, string cs)
     return new Device(rd.GetString(0), rd.GetString(1));
 }
 record Device(string Id, string Name);
-record PairRequest(string? PairingCode, string? DeviceName);
+record PairRequest([property: JsonPropertyName("pairing_code")] string? PairingCode, [property: JsonPropertyName("device_name")] string? DeviceName);
 
 static class PairToken
 {
@@ -139,6 +140,39 @@ static class Store
             await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="INSERT INTO customers(name,first_name,last_name,phone,address,client_ref) VALUES($name,$first,$last,$phone,$address,$ref);SELECT last_insert_rowid();";
             c.Parameters.AddWithValue("$name",$"{first} {last}");c.Parameters.AddWithValue("$first",first);c.Parameters.AddWithValue("$last",last);c.Parameters.AddWithValue("$phone",phone);c.Parameters.AddWithValue("$address",Get("address"));c.Parameters.AddWithValue("$ref",reference);
             result=new {id=Convert.ToInt64(await c.ExecuteScalarAsync()),duplicate=false};
+        } else if(kind=="job"){
+            await using var existing=db.CreateCommand();existing.Transaction=tx;
+            existing.CommandText="SELECT id,order_code FROM jobs WHERE client_ref=$ref";
+            existing.Parameters.AddWithValue("$ref",reference);
+            await using var oldJob=await existing.ExecuteReaderAsync();
+            if(await oldJob.ReadAsync()){result=new {id=oldJob.GetInt64(0),order_code=oldJob.IsDBNull(1)?"":oldJob.GetString(1),duplicate=true};}
+            else{
+                await oldJob.DisposeAsync();
+                var customerRef=Get("customer_ref");long customerId=op.TryGetProperty("customer_id",out var cj)&&cj.TryGetInt64(out var cid)?cid:0;
+                await using var customer=db.CreateCommand();customer.Transaction=tx;
+                customer.CommandText=customerRef.Length>0?"SELECT id FROM customers WHERE client_ref=$ref":"SELECT id FROM customers WHERE id=$id";
+                if(customerRef.Length>0)customer.Parameters.AddWithValue("$ref",customerRef);else customer.Parameters.AddWithValue("$id",customerId);
+                var found=await customer.ExecuteScalarAsync();
+                if(found is null)throw new ArgumentException("ابتدا مشتری مرتبط باید همگام‌سازی شود");
+                var checks=op.TryGetProperty("checks",out var ck)&&ck.ValueKind==JsonValueKind.Array?ck.GetRawText():"[]";
+                var physical=op.TryGetProperty("physical_conditions",out var ph)&&ph.ValueKind==JsonValueKind.Array?ph.GetRawText():"[]";
+                var power=Get("power_state","ثبت نشده");
+                if(!new[]{"روشن","خاموش","ثبت نشده"}.Contains(power))throw new ArgumentException("وضعیت روشن یا خاموش بودن دستگاه معتبر نیست");
+                await using var add=db.CreateCommand();add.Transaction=tx;
+                add.CommandText="INSERT INTO jobs(client_ref,customer_id,device,problem,intake_checks,diagnosed_fault,estimate_parts,estimate_labor,power_state,physical_condition,created_at) VALUES($ref,$customer,$device,$problem,$checks,$diagnosis,$parts,$labor,$power,$physical,$now);SELECT last_insert_rowid();";
+                add.Parameters.AddWithValue("$ref",reference);add.Parameters.AddWithValue("$customer",Convert.ToInt64(found));add.Parameters.AddWithValue("$device",Clean(Get("device"),150));add.Parameters.AddWithValue("$problem",Clean(Get("reported"),700));add.Parameters.AddWithValue("$checks",checks);add.Parameters.AddWithValue("$diagnosis",Clean(Get("diagnosis"),700));add.Parameters.AddWithValue("$parts",Math.Max(0,op.TryGetProperty("estimate_parts",out var ep)&&ep.TryGetInt64(out var pv)?pv:0));add.Parameters.AddWithValue("$labor",Math.Max(0,op.TryGetProperty("estimate_labor",out var el)&&el.TryGetInt64(out var lv)?lv:0));add.Parameters.AddWithValue("$power",power);add.Parameters.AddWithValue("$physical",physical);add.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                var jobId=Convert.ToInt64(await add.ExecuteScalarAsync());var code=$"SM-{DateTime.Now:yyyy}-{jobId:000000}";
+                await using var codeCmd=db.CreateCommand();codeCmd.Transaction=tx;codeCmd.CommandText="UPDATE jobs SET order_code=$code WHERE id=$id";codeCmd.Parameters.AddWithValue("$code",code);codeCmd.Parameters.AddWithValue("$id",jobId);await codeCmd.ExecuteNonQueryAsync();
+                result=new {id=jobId,order_code=code,duplicate=false};
+            }
+        } else if(kind=="stock_receipt"){
+            var item=op.TryGetProperty("item_id",out var ii)&&ii.TryGetInt64(out var itemId)?itemId:0;
+            var qty=op.TryGetProperty("qty",out var qv)&&qv.TryGetInt32(out var q)?q:0;
+            if(item<=0||qty<=0)throw new ArgumentException("کالا و تعداد ورود باید معتبر باشند");
+            await using var stock=db.CreateCommand();stock.Transaction=tx;stock.CommandText="UPDATE items SET qty=qty+$qty WHERE id=$id";stock.Parameters.AddWithValue("$qty",qty);stock.Parameters.AddWithValue("$id",item);
+            if(await stock.ExecuteNonQueryAsync()==0)throw new ArgumentException("کالا پیدا نشد");
+            await using var log=db.CreateCommand();log.Transaction=tx;log.CommandText="INSERT INTO stock_log(item_id,change_qty,reason,created_at) VALUES($id,$qty,$reason,$now)";log.Parameters.AddWithValue("$id",item);log.Parameters.AddWithValue("$qty",qty);log.Parameters.AddWithValue("$reason",Clean(Get("reason","ورود کالا از دستگاه متصل"),200));log.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await log.ExecuteNonQueryAsync();
+            result=new {item_id=item,received=qty,duplicate=false};
         } else if(kind=="job_status"||kind=="job_payment"){
             var job=op.TryGetProperty("job_id",out var j)&&j.TryGetInt64(out var n)?n:0;
             if(job<=0)throw new ArgumentException("پرونده معتبر نیست");
