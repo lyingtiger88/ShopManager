@@ -4,12 +4,12 @@
         Title="ShopManager" Height="820" Width="1320" MinHeight="650" MinWidth="1000"
         Background="{StaticResource WindowBackground}" Foreground="{StaticResource TextBrush}"
         WindowStartupLocation="CenterScreen">
-    <Grid>
+    <Grid x:Name="RootLayout">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="220"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <Border Grid.Column="0" Background="#08101D" Padding="14">
+        <Border x:Name="Sidebar" Grid.Column="0" Background="#08101D" Padding="14">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top">
                     <TextBlock Text="SHOP MANAGER" FontSize="21" FontWeight="Bold" Margin="8,14,8,4"/>
