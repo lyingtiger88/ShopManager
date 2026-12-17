@@ -23,11 +23,14 @@ app.MapPost("/pair", async (PairRequest request) =>
     var id = Guid.NewGuid().ToString("N");
     var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(36)).TrimEnd('=').Replace('+','-').Replace('/','_');
     await using var db = new SqliteConnection(cs); await db.OpenAsync();
-    await using var cmd = db.CreateCommand();
+    await using var tx = db.BeginTransaction();
+    await using var cmd = db.CreateCommand(); cmd.Transaction=tx;
     cmd.CommandText = "INSERT INTO paired_devices(id,name,token_hash,created_at) VALUES($id,$name,$hash,$now)";
     cmd.Parameters.AddWithValue("$id", id); cmd.Parameters.AddWithValue("$name", Clean(request.DeviceName,80));
-    cmd.Parameters.AddWithValue("$hash", Hash(token)); cmd.Parameters.AddWithValue("$now", DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+    cmd.Parameters.AddWithValue("$hash", Hash(token)); cmd.Parameters.AddWithValue("$now", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
     await cmd.ExecuteNonQueryAsync();
+    await using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO sync_audit(device_id,action,created_at) VALUES($id,'paired',$now)";audit.Parameters.AddWithValue("$id",id);audit.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await audit.ExecuteNonQueryAsync();}
+    await tx.CommitAsync();
     return Results.Json(new { device_id = id, device_token = token, device_name = Clean(request.DeviceName,80) });
 });
 app.MapGet("/snapshot", async (HttpContext ctx) =>
@@ -56,9 +59,10 @@ static async Task<Device?> Auth(HttpContext ctx, string cs)
     await using var cmd = db.CreateCommand();
     cmd.CommandText = "SELECT id,name FROM paired_devices WHERE token_hash=$hash AND revoked=0";
     cmd.Parameters.AddWithValue("$hash", Hash(token));
-    await using var rd = await cmd.ExecuteReaderAsync();
-    if (!await rd.ReadAsync()) return null;
-    return new Device(rd.GetString(0), rd.GetString(1));
+    string? id=null; string? name=null;
+    await using (var rd = await cmd.ExecuteReaderAsync()) { if (!await rd.ReadAsync()) return null; id=rd.GetString(0); name=rd.GetString(1); }
+    await using(var seen=db.CreateCommand()){seen.CommandText="UPDATE paired_devices SET last_seen_at=$now WHERE id=$id";seen.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));seen.Parameters.AddWithValue("$id",id);await seen.ExecuteNonQueryAsync();}
+    return new Device(id!,name!);
 }
 record Device(string Id, string Name);
 record PairRequest([property: JsonPropertyName("pairing_code")] string? PairingCode, [property: JsonPropertyName("device_name")] string? DeviceName);
