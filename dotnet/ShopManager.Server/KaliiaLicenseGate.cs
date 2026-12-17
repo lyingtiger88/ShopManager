@@ -27,6 +27,10 @@ internal static class KaliiaLicenseGate
         await Lock.WaitAsync();
         try
         {
+            // Never retain a previously authorized account if a replacement session fails validation.
+            _accessToken = null;
+            _snapshot = null;
+            _lastCheck = DateTimeOffset.MinValue;
             var snapshot = await RequestAsync(accessToken, "status");
             _accessToken = accessToken;
             _snapshot = snapshot;
