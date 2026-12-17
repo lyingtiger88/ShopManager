@@ -184,9 +184,6 @@ public partial class MainWindow
         foreach (DataRowView row in view)
         {
             var visible = search.Length == 0 || Convert.ToString(row["SearchText"])?.Contains(search, StringComparison.CurrentCultureIgnoreCase) == true;
-            row.Row.BeginEdit();
-            row.Row["SearchText"] = Convert.ToString(row["SearchText"]);
-            row.Row.EndEdit();
             if (visible) count++;
         }
         DashboardRepairCount.Text = $"{count:N0} مورد".Replace(",", "٬");
