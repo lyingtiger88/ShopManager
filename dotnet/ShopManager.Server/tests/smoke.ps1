@@ -51,7 +51,11 @@ try {
     $snapshot = Invoke-RestMethod -Uri "http://127.0.0.1:8765/snapshot" -Headers $headers
     if (-not ($snapshot.customers | Where-Object { $_.client_ref -eq $customerRef })) { throw "Customer missing from snapshot." }
     if (-not ($snapshot.jobs | Where-Object { $_.id -eq $job.result.id })) { throw "Job missing from snapshot." }
-    Write-Host "Runtime API smoke test passed: pairing, customer, idempotency, item, stock receipt, job intake, inventory consumption, job totals, status, payment, snapshot."
+    $backup = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/backups" -Headers $headers
+    if ($backup.integrity -ne "ok" -or $backup.size_bytes -le 0) { throw "Verified database backup failed." }
+    $backupList = Invoke-RestMethod -Uri "http://127.0.0.1:8765/backups" -Headers $headers
+    if (-not ($backupList.backups | Where-Object { $_.filename -eq $backup.filename })) { throw "Backup listing failed." }
+    Write-Host "Runtime API smoke test passed: pairing, customer, idempotency, item, stock receipt, job intake, inventory consumption, job totals, status, payment, snapshot, verified backup."
 }
 finally {
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
