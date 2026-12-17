@@ -410,8 +410,8 @@ static class Store
             var priorCustomer=await exists.ExecuteScalarAsync();
             if(priorCustomer is not null) result=new {id=Convert.ToInt64(priorCustomer),duplicate=true};
             else {
-                await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="INSERT INTO customers(name,first_name,last_name,phone,address,client_ref) VALUES($name,$first,$last,$phone,$address,$ref);SELECT last_insert_rowid();";
-                c.Parameters.AddWithValue("$name",$"{first} {last}");c.Parameters.AddWithValue("$first",first);c.Parameters.AddWithValue("$last",last);c.Parameters.AddWithValue("$phone",phone);c.Parameters.AddWithValue("$address",Clip(Get("address"),300));c.Parameters.AddWithValue("$ref",reference);
+                await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="INSERT INTO customers(name,first_name,last_name,phone,address,notes,client_ref) VALUES($name,$first,$last,$phone,$address,$notes,$ref);SELECT last_insert_rowid();";
+                c.Parameters.AddWithValue("$name",$"{first} {last}");c.Parameters.AddWithValue("$first",first);c.Parameters.AddWithValue("$last",last);c.Parameters.AddWithValue("$phone",phone);c.Parameters.AddWithValue("$address",Clip(Get("address"),300));c.Parameters.AddWithValue("$notes",Clip(Get("notes"),2000));c.Parameters.AddWithValue("$ref",reference);
                 result=new {id=Convert.ToInt64(await c.ExecuteScalarAsync()),duplicate=false};
             }
         } else if(kind=="item"){
