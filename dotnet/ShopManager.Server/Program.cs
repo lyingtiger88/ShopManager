@@ -67,6 +67,12 @@ app.MapPost("/local/license/session", async (HttpContext ctx, JsonElement body) 
     try { return Results.Json(await KaliiaLicenseGate.SetSessionAsync(accessToken)); }
     catch (Exception ex) { return Results.Json(new { error=ex.Message, can_write=false },statusCode:401); }
 });
+app.MapPost("/local/license/session/clear", async (HttpContext ctx) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress)) return Denied();
+    await KaliiaLicenseGate.ClearSessionAsync();
+    return Results.Json(new { ok=true });
+});
 app.MapGet("/local/license/status", async (HttpContext ctx) =>
 {
     if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress)) return Denied();
