@@ -187,7 +187,20 @@ public partial class MainWindow : Window
         PageTitle.Text="پشتیبان‌گیری";PageSubtitle.Text="نسخه‌های پشتیبان تأییدشده";ActionPanel.Children.Clear();
         RecordsGrid.ItemsSource=ToTable(doc.RootElement.GetProperty("backups")).DefaultView;
         AddAction("ساخت نسخه پشتیبان",async()=>{using var r=await _http.PostAsync("backups",null);r.EnsureSuccessStatusCode();await Backups_ClickAsync();});
+        AddAction("بازیابی نسخه انتخاب‌شده",async()=>await RestoreBackupAsync());
     }
+    private async Task RestoreBackupAsync()
+    {
+        var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا نسخه پشتیبان را انتخاب کنید.");
+        var filename=row["filename"].ToString()??"";
+        if(MessageBox.Show($"پایگاه داده از نسخه «{filename}» بازیابی شود؟ ابتدا یک نسخه ایمنی از اطلاعات فعلی ساخته می‌شود.","تأیید بازیابی",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        using var response=await _http.PostAsync($"local/backups/{Uri.EscapeDataString(filename)}/restore",null);
+        var body=await response.Content.ReadAsStringAsync();response.EnsureSuccessStatusCode();
+        using var result=JsonDocument.Parse(body);
+        MessageBox.Show($"بازیابی انجام شد. نسخه ایمنی: {result.RootElement.GetProperty("safety_backup").GetString()}","ShopManager");
+        await DashboardAsync();
+    }
+
     private async Task Backups_ClickAsync()
     {
         using var response=await _http.GetAsync("local/backups");response.EnsureSuccessStatusCode();
