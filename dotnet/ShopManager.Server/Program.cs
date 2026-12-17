@@ -137,11 +137,28 @@ static class Store
         await using(var prior=db.CreateCommand()){prior.Transaction=tx;prior.CommandText="SELECT result_json FROM sync_operations WHERE operation_id=$id";prior.Parameters.AddWithValue("$id",id);var old=await prior.ExecuteScalarAsync();if(old is string json){await tx.CommitAsync();return new {duplicate=true,result=JsonDocument.Parse(json).RootElement};}}
         object result;
         if(kind=="customer"){
-            var first=Get("first_name");var last=Get("last_name");var phone=Get("phone");
+            var first=Clip(Get("first_name"),75);var last=Clip(Get("last_name"),75);var phone=Clip(Get("phone"),40);
             if(first.Length==0||last.Length==0||phone.Length==0)throw new ArgumentException("نام، نام خانوادگی و شماره تماس مشتری الزامی است");
-            await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="INSERT INTO customers(name,first_name,last_name,phone,address,client_ref) VALUES($name,$first,$last,$phone,$address,$ref);SELECT last_insert_rowid();";
-            c.Parameters.AddWithValue("$name",$"{first} {last}");c.Parameters.AddWithValue("$first",first);c.Parameters.AddWithValue("$last",last);c.Parameters.AddWithValue("$phone",phone);c.Parameters.AddWithValue("$address",Get("address"));c.Parameters.AddWithValue("$ref",reference);
-            result=new {id=Convert.ToInt64(await c.ExecuteScalarAsync()),duplicate=false};
+            await using var exists=db.CreateCommand();exists.Transaction=tx;exists.CommandText="SELECT id FROM customers WHERE client_ref=$ref";exists.Parameters.AddWithValue("$ref",reference);
+            var priorCustomer=await exists.ExecuteScalarAsync();
+            if(priorCustomer is not null) result=new {id=Convert.ToInt64(priorCustomer),duplicate=true};
+            else {
+                await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="INSERT INTO customers(name,first_name,last_name,phone,address,client_ref) VALUES($name,$first,$last,$phone,$address,$ref);SELECT last_insert_rowid();";
+                c.Parameters.AddWithValue("$name",$"{first} {last}");c.Parameters.AddWithValue("$first",first);c.Parameters.AddWithValue("$last",last);c.Parameters.AddWithValue("$phone",phone);c.Parameters.AddWithValue("$address",Clip(Get("address"),300));c.Parameters.AddWithValue("$ref",reference);
+                result=new {id=Convert.ToInt64(await c.ExecuteScalarAsync()),duplicate=false};
+            }
+        } else if(kind=="item"){
+            var sku=Clip(Get("sku"),60);var name=Clip(Get("name"),150);
+            var qty=op.TryGetProperty("qty",out var qv)&&qv.TryGetInt32(out var q)?q:0;
+            var cost=op.TryGetProperty("cost",out var cv)&&cv.TryGetInt64(out var cst)?cst:0;
+            var price=op.TryGetProperty("price",out var pv)&&pv.TryGetInt64(out var pr)?pr:0;
+            if(name.Length==0)throw new ArgumentException("نام کالا الزامی است");
+            if(qty<0||cost<0||price<0)throw new ArgumentException("مقادیر کالا نمی‌توانند منفی باشند");
+            if(sku.Length==0)sku=$"ITM-{Convert.ToHexString(RandomNumberGenerator.GetBytes(4))}";
+            await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="INSERT INTO items(sku,name,qty,cost,price) VALUES($sku,$name,$qty,$cost,$price);SELECT last_insert_rowid();";
+            c.Parameters.AddWithValue("$sku",sku);c.Parameters.AddWithValue("$name",name);c.Parameters.AddWithValue("$qty",qty);c.Parameters.AddWithValue("$cost",cost);c.Parameters.AddWithValue("$price",price);
+            try { result=new {id=Convert.ToInt64(await c.ExecuteScalarAsync()),sku,duplicate=false}; }
+            catch(SqliteException ex) when(ex.SqliteErrorCode==19) { throw new ArgumentException("کد کالا تکراری است"); }
         } else if(kind=="job"){
             await using var existing=db.CreateCommand();existing.Transaction=tx;
             existing.CommandText="SELECT id,order_code FROM jobs WHERE client_ref=$ref";
@@ -184,7 +201,8 @@ static class Store
             c.Parameters.AddWithValue("$id",job);if(await c.ExecuteNonQueryAsync()==0)throw new ArgumentException("پرونده پیدا نشد");
         } else if(kind=="consume") throw new ArgumentException("مصرف موجودی فقط با تأیید زنده سیستم اصلی مجاز است");
         else throw new ArgumentException("این عملیات هنوز در نسخه .NET پیاده‌سازی نشده است");
-        await using(var save=db.CreateCommand()){save.Transaction=tx;save.CommandText="INSERT INTO sync_operations(operation_id,device_id,kind,result_json,created_at) VALUES($id,$device,$kind,$json,$now)";save.Parameters.AddWithValue("$id",id);save.Parameters.AddWithValue("$device",device);save.Parameters.AddWithValue("$kind",kind);save.Parameters.AddWithValue("$json",JsonSerializer.Serialize(result));save.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm"));await save.ExecuteNonQueryAsync();}
+        await using(var save=db.CreateCommand()){save.Transaction=tx;save.CommandText="INSERT INTO sync_operations(operation_id,device_id,kind,result_json,created_at) VALUES($id,$device,$kind,$json,$now)";save.Parameters.AddWithValue("$id",id);save.Parameters.AddWithValue("$device",device);save.Parameters.AddWithValue("$kind",kind);save.Parameters.AddWithValue("$json",JsonSerializer.Serialize(result));save.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await save.ExecuteNonQueryAsync();}
+        await using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO sync_audit(device_id,action,operation_id,created_at) VALUES($device,$action,$id,$now)";audit.Parameters.AddWithValue("$device",device);audit.Parameters.AddWithValue("$action",kind);audit.Parameters.AddWithValue("$id",id);audit.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await audit.ExecuteNonQueryAsync();}
         await tx.CommitAsync();return result;
     }
 }
