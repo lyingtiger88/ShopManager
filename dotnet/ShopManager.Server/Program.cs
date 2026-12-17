@@ -130,7 +130,7 @@ static class Store
         if(op.ValueKind!=JsonValueKind.Object)throw new ArgumentException("اطلاعات درخواست معتبر نیست");
         var id=Get("operation_id",Get("ref"));var reference=Get("ref");var kind=Get("kind");
         if(id.Length<12||reference.Length<12)throw new ArgumentException("شناسه عملیات معتبر نیست");
-        await using var db=new SqliteConnection(cs);await db.OpenAsync();await using var tx=await db.BeginTransactionAsync();
+        await using var db=new SqliteConnection(cs);await db.OpenAsync();await using var tx=db.BeginTransaction();
         await using(var prior=db.CreateCommand()){prior.Transaction=tx;prior.CommandText="SELECT result_json FROM sync_operations WHERE operation_id=$id";prior.Parameters.AddWithValue("$id",id);var old=await prior.ExecuteScalarAsync();if(old is string json){await tx.CommitAsync();return new {duplicate=true,result=JsonDocument.Parse(json).RootElement};}}
         object result;
         if(kind=="customer"){
