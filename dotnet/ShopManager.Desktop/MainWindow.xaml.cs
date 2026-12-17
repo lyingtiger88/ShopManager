@@ -590,7 +590,9 @@ public partial class MainWindow : Window
         var last=Interaction.InputBox("نام خانوادگی","ثبت مشتری");
         var phone=Interaction.InputBox("شماره تماس","ثبت مشتری");
         if(string.IsNullOrWhiteSpace(last)||string.IsNullOrWhiteSpace(phone))throw new InvalidOperationException("نام خانوادگی و شماره تماس الزامی هستند.");
-        await RunOperationAsync(new{kind="customer",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),first_name=first,last_name=last,phone});
+        var address=Interaction.InputBox("آدرس (اختیاری)","ثبت مشتری");
+        var notes=Interaction.InputBox("یادداشت (اختیاری)","ثبت مشتری");
+        await RunOperationAsync(new{kind="customer",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),first_name=first,last_name=last,phone,address,notes});
         await LoadCustomersWithActionsAsync();
     }
 
