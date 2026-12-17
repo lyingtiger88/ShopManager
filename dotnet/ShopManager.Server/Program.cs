@@ -356,12 +356,18 @@ static class Store
         if(op.ValueKind!=JsonValueKind.Object)throw new ArgumentException("اطلاعات درخواست معتبر نیست");
         var id=Get("operation_id",Get("ref"));var reference=Get("ref");var kind=Get("kind");
         if(id.Length<12||reference.Length<12)throw new ArgumentException("شناسه عملیات معتبر نیست");
-        if(device!="local-master" && new[]{"job_intake","consume","job_save","customer_update","customer_delete","job_update","job_delete"}.Contains(kind))
+        if(device!="local-master" && new[]{"job_intake","consume","job_save","customer_update","customer_delete","job_update","job_delete","settings_set"}.Contains(kind))
             throw new ArgumentException("این عملیات فقط از سیستم اصلی ویندوز قابل انجام است");
         await using var db=new SqliteConnection(cs);await db.OpenAsync();await using var tx=db.BeginTransaction();
         await using(var prior=db.CreateCommand()){prior.Transaction=tx;prior.CommandText="SELECT result_json FROM sync_operations WHERE operation_id=$id";prior.Parameters.AddWithValue("$id",id);var old=await prior.ExecuteScalarAsync();if(old is string json){var doc=JsonDocument.Parse(json);var priorResult=doc.RootElement.EnumerateObject().ToDictionary(x=>x.Name,x=>(object?)x.Value.Clone());priorResult["duplicate"]=true;await tx.CommitAsync();return priorResult;}}
         object result;
-        if(kind=="customer"){
+        if(kind=="settings_set"){
+            var key=Get("key");var value=Clip(Get("value"),500);
+            if(!new[]{"currency","shop_name","shop_phone","shop_address","theme"}.Contains(key))throw new ArgumentException("کلید تنظیمات معتبر نیست");
+            await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="INSERT INTO app_settings(key,value) VALUES($key,$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value";
+            c.Parameters.AddWithValue("$key",key);c.Parameters.AddWithValue("$value",value);await c.ExecuteNonQueryAsync();
+            result=new {key,value,updated=true,duplicate=false};
+        } else if(kind=="customer"){
             var first=Clip(Get("first_name"),75);var last=Clip(Get("last_name"),75);var phone=Clip(Get("phone"),40);
             if(first.Length==0||last.Length==0||phone.Length==0)throw new ArgumentException("نام، نام خانوادگی و شماره تماس مشتری الزامی است");
             await using var exists=db.CreateCommand();exists.Transaction=tx;exists.CommandText="SELECT id FROM customers WHERE client_ref=$ref";exists.Parameters.AddWithValue("$ref",reference);
