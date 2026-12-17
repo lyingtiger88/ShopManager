@@ -511,12 +511,28 @@ public partial class MainWindow : Window
         return string.Join(" ",new[]{selectedBrand,selectedModel}.Where(x=>!string.IsNullOrWhiteSpace(x)));
     }
 
+    private sealed record CustomerOption(long Id,string Display);
+    private async Task<long?> PickCustomerAsync()
+    {
+        await RefreshSnapshotAsync();
+        var options=_snapshot!.RootElement.GetProperty("customers").EnumerateArray()
+            .Select(x=>new CustomerOption(x.GetProperty("id").GetInt64(),$"{x.GetProperty("name").GetString()} | {x.GetProperty("phone").GetString()}")).ToList();
+        if(options.Count==0)throw new InvalidOperationException("ابتدا یک مشتری ثبت کنید.");
+        var picker=new ComboBox{ItemsSource=options,DisplayMemberPath="Display",SelectedIndex=0,MinWidth=340,Margin=new Thickness(10)};
+        var ok=new Button{Content="انتخاب مشتری",Width=130,IsDefault=true,Margin=new Thickness(8)};
+        var panel=new StackPanel{Margin=new Thickness(12)};
+        panel.Children.Add(new TextBlock{Text="مشتری پرونده را انتخاب کنید."});panel.Children.Add(picker);panel.Children.Add(ok);
+        var dialog=new Window{Title="انتخاب مشتری",Content=panel,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this,ResizeMode=ResizeMode.NoResize};
+        ok.Click+=(_,_)=>dialog.DialogResult=true;
+        return dialog.ShowDialog()==true?(picker.SelectedItem as CustomerOption)?.Id:null;
+    }
+
     private async Task AddJobAsync()
     {
-        var customerId=ReadLong("شناسه مشتری (از جدول مشتریان)","0");if(customerId<=0)throw new InvalidOperationException("شناسه مشتری معتبر نیست.");
+        var customerId=await PickCustomerAsync();if(customerId is null)return;
         var device=PickDeviceModel();if(string.IsNullOrWhiteSpace(device))return;
         var reported=Interaction.InputBox("عیب اعلامی","پذیرش");
-        await RunOperationAsync(new{kind="job",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=customerId,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
+        await RunOperationAsync(new{kind="job",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=customerId.Value,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
         await LoadJobsWithActionsAsync();
     }
 
