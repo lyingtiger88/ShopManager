@@ -73,7 +73,7 @@ try {
     if (-not $revokedDeviceBlocked) { throw "Revoked device retained access." }
 
     $customerRef = [guid]::NewGuid().ToString()
-    $customer = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="customer"; ref=$customerRef; first_name="CI"; last_name="Tester"; phone="0000000000" } | ConvertTo-Json)
+    $customer = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="customer"; ref=$customerRef; first_name="CI"; last_name="Tester"; phone="0000000000"; address="CI street"; notes="Customer note smoke" } | ConvertTo-Json)
     if (-not $customer.ok -or $customer.result.id -le 0) { throw "Customer operation failed." }
     $duplicateCustomer = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="customer"; ref=$customerRef; first_name="CI"; last_name="Tester"; phone="0000000000" } | ConvertTo-Json)
     if (-not $duplicateCustomer.ok -or $duplicateCustomer.result.id -ne $customer.result.id -or -not $duplicateCustomer.result.duplicate) { throw "Customer idempotency check failed." }
@@ -111,7 +111,9 @@ try {
     }
 
     $snapshot = Invoke-RestMethod -Uri "http://127.0.0.1:8765/snapshot" -Headers $headers
-    if (-not ($snapshot.customers | Where-Object { $_.client_ref -eq $customerRef })) { throw "Customer missing from snapshot." }
+    $snapshotCustomer = $snapshot.customers | Where-Object { $_.client_ref -eq $customerRef }
+    if (-not $snapshotCustomer) { throw "Customer missing from snapshot." }
+    if ($snapshotCustomer.address -ne "CI street" -or $snapshotCustomer.notes -ne "Customer note smoke") { throw "Customer optional fields were not preserved." }
     if (-not ($snapshot.jobs | Where-Object { $_.id -eq $job.result.id })) { throw "Job missing from snapshot." }
     $backup = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/backups"
     if ($backup.integrity -ne "ok" -or $backup.size_bytes -le 0) { throw "Verified database backup failed." }
