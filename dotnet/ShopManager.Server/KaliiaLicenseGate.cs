@@ -36,6 +36,13 @@ internal static class KaliiaLicenseGate
         finally { Lock.Release(); }
     }
 
+    public static async Task ClearSessionAsync()
+    {
+        await Lock.WaitAsync();
+        try { _accessToken = null; _snapshot = null; _lastCheck = DateTimeOffset.MinValue; }
+        finally { Lock.Release(); }
+    }
+
     public static async Task<LicenseSnapshot> StartTrialAsync()
     {
         await Lock.WaitAsync();
