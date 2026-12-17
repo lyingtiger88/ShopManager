@@ -469,10 +469,52 @@ public partial class MainWindow : Window
         await LoadAsync("انبار و کالا","مدیریت موجودی قطعات","items");AddAction("ثبت کالای جدید",async()=>await AddItemAsync());AddAction("افزایش موجودی",async()=>await RestockAsync());
     }
 
+    private string? PickDeviceModel()
+    {
+        var catalogPath=Path.Combine(AppContext.BaseDirectory,"device_catalog.json");
+        if(!File.Exists(catalogPath))throw new FileNotFoundException("فهرست مدل دستگاه‌ها پیدا نشد.",catalogPath);
+        using var catalog=JsonDocument.Parse(File.ReadAllText(catalogPath));
+        var categories=catalog.RootElement.EnumerateObject().Select(x=>x.Name).ToList();
+        var category=new ComboBox{Margin=new Thickness(5),MinWidth=280,ItemsSource=categories,SelectedIndex=0};
+        var brand=new ComboBox{Margin=new Thickness(5),MinWidth=280};
+        var model=new ComboBox{Margin=new Thickness(5),MinWidth=280,IsEditable=true};
+        var search=new TextBox{Margin=new Thickness(5),MinWidth=280};
+        var custom=new TextBox{Margin=new Thickness(5),MinWidth=280};
+        var panel=new StackPanel{Margin=new Thickness(12)};
+        panel.Children.Add(new TextBlock{Text="نوع دستگاه"});panel.Children.Add(category);
+        panel.Children.Add(new TextBlock{Text="برند"});panel.Children.Add(brand);
+        panel.Children.Add(new TextBlock{Text="جست‌وجوی مدل"});panel.Children.Add(search);
+        panel.Children.Add(new TextBlock{Text="مدل موجود در فهرست"});panel.Children.Add(model);
+        panel.Children.Add(new TextBlock{Text="یا مدل دلخواه را وارد کنید"});panel.Children.Add(custom);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+        var ok=new Button{Content="انتخاب",Width=100,IsDefault=true};var cancel=new Button{Content="انصراف",Width=100,IsCancel=true};
+        buttons.Children.Add(ok);buttons.Children.Add(cancel);panel.Children.Add(buttons);
+        var dialog=new Window{Title="انتخاب مدل دستگاه",Content=panel,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this,ResizeMode=ResizeMode.NoResize};
+        void LoadBrands(){
+            if(category.SelectedItem is not string selected)return;
+            var names=catalog.RootElement.GetProperty(selected).EnumerateObject().Select(x=>x.Name).OrderBy(x=>x,StringComparer.OrdinalIgnoreCase).ToList();
+            brand.ItemsSource=names;brand.SelectedIndex=names.Count>0?0:-1;
+        }
+        void LoadModels(){
+            if(category.SelectedItem is not string selected||brand.SelectedItem is not string maker)return;
+            var models=catalog.RootElement.GetProperty(selected).GetProperty(maker).EnumerateArray().Select(x=>x.GetString()??"").Where(x=>x.Contains(search.Text,StringComparison.OrdinalIgnoreCase)).ToList();
+            model.ItemsSource=models;if(models.Count>0)model.SelectedIndex=0;
+        }
+        category.SelectionChanged+=(_,_)=>LoadBrands();
+        brand.SelectionChanged+=(_,_)=>LoadModels();
+        search.TextChanged+=(_,_)=>LoadModels();
+        LoadBrands();
+        ok.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(custom.Text)||!string.IsNullOrWhiteSpace(model.Text))dialog.DialogResult=true;};
+        if(dialog.ShowDialog()!=true)return null;
+        var selectedModel=string.IsNullOrWhiteSpace(custom.Text)?model.Text:custom.Text.Trim();
+        var selectedBrand=brand.SelectedItem?.ToString()??"";
+        return string.Join(" ",new[]{selectedBrand,selectedModel}.Where(x=>!string.IsNullOrWhiteSpace(x)));
+    }
+
     private async Task AddJobAsync()
     {
         var customerId=ReadLong("شناسه مشتری (از جدول مشتریان)","0");if(customerId<=0)throw new InvalidOperationException("شناسه مشتری معتبر نیست.");
-        var device=Interaction.InputBox("مدل دستگاه","پذیرش");if(string.IsNullOrWhiteSpace(device))return;
+        var device=PickDeviceModel();if(string.IsNullOrWhiteSpace(device))return;
         var reported=Interaction.InputBox("عیب اعلامی","پذیرش");
         await RunOperationAsync(new{kind="job",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=customerId,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
         await LoadJobsWithActionsAsync();
