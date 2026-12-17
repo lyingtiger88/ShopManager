@@ -176,6 +176,7 @@ public partial class MainWindow : Window
 
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T:DependencyObject
     {
+        if(parent is not Visual && parent is not System.Windows.Media.Media3D.Visual3D)yield break;
         for(var i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)
         {
             var child=VisualTreeHelper.GetChild(parent,i);
