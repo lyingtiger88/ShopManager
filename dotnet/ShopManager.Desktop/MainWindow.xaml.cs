@@ -133,6 +133,8 @@ public partial class MainWindow : Window
     {
         await LoadAsync("مشتریان","مدیریت پرونده مشتریان","customers");
         AddAction("ثبت مشتری",async()=>await AddCustomerAsync());
+        AddAction("ویرایش مشتری",async()=>await EditCustomerAsync());
+        AddAction("حذف مشتری",async()=>await DeleteCustomerAsync());
     }
     private async void Inventory_Click(object sender,RoutedEventArgs e)
     {
@@ -144,9 +146,39 @@ public partial class MainWindow : Window
     {
         await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");
         AddAction("ثبت پذیرش",async()=>await AddJobAsync());
+        AddAction("جزئیات پذیرش",async()=>await EditIntakeAsync());
+        AddAction("مصرف قطعات",async()=>await ConsumeItemsAsync());
+        AddAction("ویرایش پرونده",async()=>await EditJobAsync());
+        AddAction("حذف پرونده",async()=>await DeleteJobAsync());
         AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());
         AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
     }
+    private async void Invoices_Click(object sender,RoutedEventArgs e)
+    {
+        await LoadAsync("فاکتورها","خلاصه مالی پرونده‌ها","jobs");
+        AddAction("نمایش خلاصه فاکتور",async()=>await ShowInvoiceAsync());
+    }
+    private async void Reports_Click(object sender,RoutedEventArgs e)
+    {
+        await RefreshSnapshotAsync();
+        var root=_snapshot!.RootElement;
+        PageTitle.Text="گزارش‌ها";PageSubtitle.Text="گزارش‌های کلی فروشگاه و تعمیرگاه";ActionPanel.Children.Clear();
+        var summary=new DataTable();summary.Columns.Add("شاخص");summary.Columns.Add("مقدار");
+        summary.Rows.Add("تعداد مشتریان",root.GetProperty("customers").GetArrayLength());
+        summary.Rows.Add("تعداد کالاها",root.GetProperty("items").GetArrayLength());
+        summary.Rows.Add("تعداد پرونده‌ها",root.GetProperty("jobs").GetArrayLength());
+        summary.Rows.Add("تعداد تراکنش‌های انبار",root.GetProperty("stock_log").GetArrayLength());
+        summary.Rows.Add("تعداد قطعات مصرف‌شده",root.GetProperty("job_items").GetArrayLength());
+        RecordsGrid.ItemsSource=summary.DefaultView;
+    }
+    private async Task ShowInvoiceAsync()
+    {
+        var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
+        var total=Convert.ToInt64(row["estimate_parts"])+Convert.ToInt64(row["labor"])-Convert.ToInt64(row["discount"]);
+        var paid=Convert.ToInt64(row["paid"]);
+        MessageBox.Show($"مشتری: {row["customer_name"]}\nدستگاه: {row["device"]}\nقطعات برآوردی: {row["estimate_parts"]}\nدستمزد: {row["labor"]}\nتخفیف: {row["discount"]}\nجمع: {total}\nپرداخت: {paid}\nمانده: {Math.Max(0,total-paid)}","خلاصه فاکتور");
+    }
+
     private async void Backups_Click(object sender,RoutedEventArgs e)
     {
         using var response=await _http.GetAsync("local/backups");response.EnsureSuccessStatusCode();
@@ -175,6 +207,29 @@ public partial class MainWindow : Window
         var button=new Button{Content=title,Padding=new Thickness(16,10,16,10)};
         button.Click+=async(_,_)=>{try{await action();}catch(Exception ex){MessageBox.Show(ex.Message,"خطا",MessageBoxButton.OK,MessageBoxImage.Warning);}};
         ActionPanel.Children.Add(button);
+    }
+
+    private async Task EditCustomerAsync()
+    {
+        var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا مشتری را انتخاب کنید.");
+        var id=Convert.ToInt64(row["id"]);
+        var first=Interaction.InputBox("نام", "ویرایش مشتری",row["first_name"].ToString()??"");
+        var last=Interaction.InputBox("نام خانوادگی","ویرایش مشتری",row["last_name"].ToString()??"");
+        var phone=Interaction.InputBox("شماره تماس","ویرایش مشتری",row["phone"].ToString()??"");
+        var address=Interaction.InputBox("آدرس","ویرایش مشتری",row["address"].ToString()??"");
+        var notes=Interaction.InputBox("یادداشت","ویرایش مشتری",row["notes"].ToString()??"");
+        if(string.IsNullOrWhiteSpace(first)||string.IsNullOrWhiteSpace(last)||string.IsNullOrWhiteSpace(phone))return;
+        await RunOperationAsync(new{kind="customer_update",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=id,first_name=first,last_name=last,phone,address,notes});
+        await LoadAsync("مشتریان","مدیریت پرونده مشتریان","customers");
+        AddAction("ثبت مشتری",async()=>await AddCustomerAsync());AddAction("ویرایش مشتری",async()=>await EditCustomerAsync());AddAction("حذف مشتری",async()=>await DeleteCustomerAsync());
+    }
+    private async Task DeleteCustomerAsync()
+    {
+        var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا مشتری را انتخاب کنید.");
+        if(MessageBox.Show("مشتری حذف شود؟ فقط مشتری بدون پرونده قابل حذف است.","تأیید",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        await RunOperationAsync(new{kind="customer_delete",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=Convert.ToInt64(row["id"])});
+        await LoadAsync("مشتریان","مدیریت پرونده مشتریان","customers");
+        AddAction("ثبت مشتری",async()=>await AddCustomerAsync());AddAction("ویرایش مشتری",async()=>await EditCustomerAsync());AddAction("حذف مشتری",async()=>await DeleteCustomerAsync());
     }
 
     private async Task AddCustomerAsync()
@@ -212,6 +267,52 @@ public partial class MainWindow : Window
         var reported=Interaction.InputBox("عیب اعلامی","پذیرش");
         await RunOperationAsync(new{kind="job",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=customerId,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
         await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");AddAction("ثبت پذیرش",async()=>await AddJobAsync());AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
+    }
+
+    private async Task EditIntakeAsync()
+    {
+        var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
+        var id=Convert.ToInt64(row["id"]);
+        var reported=Interaction.InputBox("عیب اعلامی مشتری","جزئیات پذیرش",row["problem"].ToString()??"");
+        var diagnosis=Interaction.InputBox("تشخیص تعمیرکار","جزئیات پذیرش",row["diagnosed_fault"].ToString()??"");
+        var parts=ReadLong("برآورد قطعات",""+row["estimate_parts"]);
+        var labor=ReadLong("برآورد دستمزد",""+row["estimate_labor"]);
+        var power=Interaction.InputBox("وضعیت دستگاه: روشن / خاموش / ثبت نشده","جزئیات پذیرش",row["power_state"].ToString()??"ثبت نشده");
+        var checks=Interaction.InputBox("چک‌لیست عیب‌ها (با ویرگول جدا کنید)","جزئیات پذیرش","");
+        var physical=Interaction.InputBox("وضعیت فیزیکی و قطعات (با ویرگول جدا کنید)","جزئیات پذیرش","");
+        await RunOperationAsync(new{kind="job_intake",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=id,reported,diagnosis,estimate_parts=parts,estimate_labor=labor,power_state=power,checks=checks.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries),physical_conditions=physical.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)});
+        await LoadJobsWithActionsAsync();
+    }
+    private async Task ConsumeItemsAsync()
+    {
+        var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
+        var itemId=ReadLong("شناسه کالا از جدول انبار","0");var qty=ReadLong("تعداد مصرف","1");
+        if(itemId<=0||qty<=0)throw new InvalidOperationException("کالا و تعداد معتبر نیستند.");
+        await RunOperationAsync(new{kind="consume",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),items=new[]{new{item_id=itemId,qty}}});
+        await LoadJobsWithActionsAsync();
+    }
+    private async Task EditJobAsync()
+    {
+        var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
+        var device=Interaction.InputBox("مدل دستگاه","ویرایش پرونده",row["device"].ToString()??"");
+        var problem=Interaction.InputBox("شرح عیب","ویرایش پرونده",row["problem"].ToString()??"");
+        var notes=Interaction.InputBox("یادداشت","ویرایش پرونده",row["notes"].ToString()??"");
+        await RunOperationAsync(new{kind="job_update",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),device,problem,notes});
+        await LoadJobsWithActionsAsync();
+    }
+    private async Task DeleteJobAsync()
+    {
+        var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
+        if(MessageBox.Show("پرونده حذف شود؟ قطعات مصرف‌شده به انبار برمی‌گردند.","تأیید",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        await RunOperationAsync(new{kind="job_delete",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"])});
+        await LoadJobsWithActionsAsync();
+    }
+    private async Task LoadJobsWithActionsAsync()
+    {
+        await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");
+        AddAction("ثبت پذیرش",async()=>await AddJobAsync());AddAction("جزئیات پذیرش",async()=>await EditIntakeAsync());
+        AddAction("مصرف قطعات",async()=>await ConsumeItemsAsync());AddAction("ویرایش پرونده",async()=>await EditJobAsync());
+        AddAction("حذف پرونده",async()=>await DeleteJobAsync());AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
     }
 
     private async Task ChangeJobStatusAsync()
