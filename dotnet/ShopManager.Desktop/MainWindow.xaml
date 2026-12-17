@@ -115,7 +115,7 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Border Background="#FFFFFF" BorderBrush="#E3E7EE" BorderThickness="1" CornerRadius="8" Padding="11,7" Margin="4">
                         <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="7" Height="7" Fill="#2DA66B" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <Ellipse x:Name="MasterStatusDot" Width="7" Height="7" Fill="#2DA66B" VerticalAlignment="Center" Margin="0,0,7,0"/>
                             <TextBlock x:Name="MasterStatus" Text="اتصال محلی" FontSize="11" Foreground="#526176" MaxWidth="180" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Border>
