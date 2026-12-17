@@ -53,6 +53,18 @@ app.MapPost("/backups", async (HttpContext ctx) =>
     try { return Results.Json(await Store.CreateBackup(cs, root)); }
     catch (Exception ex) { return Results.Json(new { error = "ساخت نسخه پشتیبان ناموفق بود", detail = ex.Message }, statusCode: 500); }
 });
+app.MapGet("/local/snapshot", async (HttpContext ctx) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
+        return Denied();
+    return Results.Json(await Store.Snapshot(cs));
+});
+app.MapGet("/local/backups", async (HttpContext ctx) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
+        return Denied();
+    return Results.Json(new { backups = Store.ListBackups(root) });
+});
 app.MapGet("/local/devices", async (HttpContext ctx) =>
 {
     if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
