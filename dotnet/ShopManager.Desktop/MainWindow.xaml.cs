@@ -259,6 +259,42 @@ public partial class MainWindow : Window
         throw new InvalidOperationException("پرونده پیدا نشد.");
     }
 
+    private async Task<bool> TryCreatePdfAsync(string htmlPath,string pdfPath)
+    {
+        var candidates=new[]{
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Microsoft","Edge","Application","msedge.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Microsoft","Edge","Application","msedge.exe")
+        };
+        var edge=candidates.FirstOrDefault(File.Exists);
+        if(edge is null)return false;
+        var profile=Path.Combine(Path.GetTempPath(),"ShopManagerPdf_"+Guid.NewGuid().ToString("N"));
+        Process? process=null;
+        try{
+            var start=new ProcessStartInfo(edge){UseShellExecute=false,CreateNoWindow=true};
+            start.ArgumentList.Add("--headless");start.ArgumentList.Add("--disable-gpu");start.ArgumentList.Add("--no-pdf-header-footer");
+            start.ArgumentList.Add($"--user-data-dir={profile}");start.ArgumentList.Add($"--print-to-pdf={pdfPath}");
+            start.ArgumentList.Add(new Uri(htmlPath).AbsoluteUri);
+            process=Process.Start(start);if(process is null)return false;
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await process.WaitForExitAsync(timeout.Token);
+            return process.ExitCode==0&&File.Exists(pdfPath)&&new FileInfo(pdfPath).Length>0;
+        }catch{
+            try{if(process is {HasExited:false})process.Kill(true);}catch{}
+            return false;
+        }finally{
+            process?.Dispose();
+            try{if(Directory.Exists(profile))Directory.Delete(profile,true);}catch{}
+        }
+    }
+
+    private async Task OpenReportAsync(string htmlPath,string pdfPath)
+    {
+        if(await TryCreatePdfAsync(htmlPath,pdfPath))
+            Process.Start(new ProcessStartInfo(pdfPath){UseShellExecute=true});
+        else
+            Process.Start(new ProcessStartInfo(htmlPath){UseShellExecute=true});
+    }
+
     private async Task ExportInvoiceAsync(long id)
     {
         var job=await FindJobAsync(id);
@@ -280,7 +316,7 @@ public partial class MainWindow : Window
         var totalEstimate=estimateParts+estimateLabor;
         var html=$"<!doctype html><html lang='fa' dir='rtl'><meta charset='utf-8'><title>فاکتور {H(job.GetProperty("order_code").GetString())}</title><style>body{{font:16px Tahoma;direction:rtl;max-width:900px;margin:30px auto;line-height:2;color:#202634}}table{{width:100%;border-collapse:collapse}}td,th{{border:1px solid #aaa;padding:8px;text-align:right}}th{{background:#eef3fa}}.sum{{margin-top:20px;padding:18px;background:#eef3fa}}@media print{{button{{display:none}}}}</style><body><h1>فاکتور تعمیر / فروش ShopManager</h1><p>شماره: {H(job.GetProperty("order_code").GetString())} | تاریخ: {H(job.GetProperty("created_at").GetString())}</p><p>مشتری: {H(job.GetProperty("customer_name").GetString())} | تماس: {H(job.GetProperty("phone").GetString())}</p><p>آدرس: {H(job.GetProperty("address").GetString())}</p><p>دستگاه: {H(job.GetProperty("device").GetString())} | وضعیت: {H(job.GetProperty("status").GetString())}</p><h3>گزارش پذیرش و عیب‌یابی</h3><p>وضعیت دستگاه: {H(job.GetProperty("power_state").GetString())}</p><p>وضعیت فیزیکی: {H(string.Join("، ",physical))}</p><p>عیب اعلامی مشتری: {H(reported)}</p><p>موارد ثبت‌شده: {H(string.Join("، ",checks))}</p><p>تشخیص تعمیرکار: {H(diagnosis)}</p><p>مقایسه عیب‌ها: {H(comparison)}</p><h3>برآورد اولیه (غیرقطعی)</h3><p>قطعات: {estimateParts:N0} {H(currency)} | دستمزد: {estimateLabor:N0} {H(currency)} | جمع: {totalEstimate:N0} {H(currency)}</p><table><thead><tr><th>قطعه</th><th>تعداد</th><th>قیمت واحد</th><th>جمع</th></tr></thead><tbody>{rows}</tbody></table><div class='sum'>جمع قطعات مصرفی: {parts:N0} {H(currency)}<br>دستمزد: {labor:N0} {H(currency)}<br>تخفیف: {discount:N0} {H(currency)}<br><b>مبلغ نهایی: {total:N0} {H(currency)}</b><br>پرداخت: {paid:N0} {H(currency)}<br>مانده: {Math.Max(0,total-paid):N0} {H(currency)}</div><p>امضای مشتری: ............................ امضای فروشگاه: ............................</p><button onclick='window.print()'>چاپ / ذخیره PDF</button></body></html>";
         var path=AppDataPath("invoices",$"invoice_{id}.html");await File.WriteAllTextAsync(path,html,Encoding.UTF8);
-        Process.Start(new ProcessStartInfo(path){UseShellExecute=true});
+        var pdf=AppDataPath("invoices",$"invoice_{id}.pdf");await OpenReportAsync(path,pdf);
     }
 
     private async Task ExportIntakeReportAsync(long id)
@@ -311,7 +347,7 @@ public partial class MainWindow : Window
         var bitmap=new RenderTargetBitmap(1240,height,96,96,PixelFormats.Pbgra32);bitmap.Render(visual);
         var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
         var pngPath=AppDataPath("Archive","IntakeReports",$"{code}.png");using(var stream=File.Create(pngPath))encoder.Save(stream);
-        Process.Start(new ProcessStartInfo(htmlPath){UseShellExecute=true});
+        var pdfPath=AppDataPath("Archive","IntakeReports",$"{code}.pdf");await OpenReportAsync(htmlPath,pdfPath);
     }
 
     private static List<string> JsonArrayText(JsonElement obj,string key)
