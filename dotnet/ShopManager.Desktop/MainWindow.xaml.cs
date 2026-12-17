@@ -32,6 +32,7 @@ public partial class MainWindow : Window
             {
                 var serverReady = await IsServerReady();
                 MasterStatus.Text = serverReady ? "سیستم اصلی متصل است" : "ارتباط با سیستم اصلی قطع است";
+                MasterStatusDot.Fill = new SolidColorBrush(serverReady ? Colors.ForestGreen : Colors.IndianRed);
                 ConnectionStatus.Text = MasterStatus.Text;
                 if (!serverReady) throw new InvalidOperationException("ارتباط با سیستم اصلی قطع است.");
                 if (_account.IsSignedIn) await _account.EnsureFreshAsync(_http);
