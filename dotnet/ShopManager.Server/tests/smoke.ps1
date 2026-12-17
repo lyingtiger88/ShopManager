@@ -14,6 +14,14 @@ try {
     $pairCode = (Get-Content $tokenPath -Raw).Trim()
     $paired = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/pair" -ContentType "application/json" -Body (@{ pairing_code=$pairCode; device_name="CI smoke test" } | ConvertTo-Json)
     $headers = @{ "X-ShopManager-Token" = $paired.device_token }
+    $secondPair = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/pair" -ContentType "application/json" -Body (@{ pairing_code=$pairCode; device_name="CI revoked device" } | ConvertTo-Json)
+    $deviceList = Invoke-RestMethod -Uri "http://127.0.0.1:8765/local/devices"
+    if (-not ($deviceList.devices | Where-Object { $_.id -eq $secondPair.device_id })) { throw "Paired-device listing failed." }
+    Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/devices/$($secondPair.device_id)/revoke" | Out-Null
+    $revokedDeviceBlocked = $false
+    try { Invoke-RestMethod -Uri "http://127.0.0.1:8765/snapshot" -Headers @{ "X-ShopManager-Token" = $secondPair.device_token } | Out-Null }
+    catch { if ([int]$_.Exception.Response.StatusCode -eq 401) { $revokedDeviceBlocked = $true } else { throw } }
+    if (-not $revokedDeviceBlocked) { throw "Revoked device retained access." }
 
     $customerRef = [guid]::NewGuid().ToString()
     $customer = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="customer"; ref=$customerRef; first_name="CI"; last_name="Tester"; phone="0000000000" } | ConvertTo-Json)
@@ -60,7 +68,7 @@ try {
     if ($backup.integrity -ne "ok" -or $backup.size_bytes -le 0) { throw "Verified database backup failed." }
     $backupList = Invoke-RestMethod -Uri "http://127.0.0.1:8765/backups" -Headers $headers
     if (-not ($backupList.backups | Where-Object { $_.filename -eq $backup.filename })) { throw "Backup listing failed." }
-    Write-Host "Runtime API smoke test passed: pairing, customer, idempotency, item, stock receipt, job intake, Android stock-consumption restriction, inventory consumption, job totals, status, payment, snapshot, verified backup."
+    Write-Host "Runtime API smoke test passed: pairing, device listing/revocation, customer, idempotency, item, stock receipt, job intake, Android stock-consumption restriction, inventory consumption, job totals, status, payment, snapshot, verified backup."
 }
 finally {
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
