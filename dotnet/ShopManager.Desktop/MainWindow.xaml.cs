@@ -551,7 +551,7 @@ public partial class MainWindow : Window
         var existingChecks=JsonArrayText(job,"intake_checks");var existingPhysical=JsonArrayText(job,"physical_condition");
         var faultBoxes=faultOptions.Select(name=>new CheckBox{Content=name,Margin=new Thickness(8),IsChecked=existingChecks.Contains(name)}).ToList();
         var physicalBoxes=physicalOptions.Select(name=>new CheckBox{Content=name,Margin=new Thickness(8),IsChecked=existingPhysical.Contains(name)}).ToList();
-        var keypadBoxes=keypadOptions.Select(name=>new CheckBox{Content=name,Margin=new Thickness(6)}).ToList();
+        var keypadBoxes=keypadOptions.Select(name=>new CheckBox{Content=name,Margin=new Thickness(6),IsChecked=existingChecks.Contains("دکمه: "+name)}).ToList();
         var faultPanel=new WrapPanel();foreach(var box in faultBoxes)faultPanel.Children.Add(box);
         var physicalPanel=new WrapPanel();foreach(var box in physicalBoxes)physicalPanel.Children.Add(box);
         var keypadPanel=new WrapPanel{Visibility=faultBoxes.First(x=>(string)x.Content=="خرابی دکمه‌ها").IsChecked==true?Visibility.Visible:Visibility.Collapsed};
@@ -570,13 +570,13 @@ public partial class MainWindow : Window
         var save=new Button{Content="ذخیره پذیرش",Width=130,IsDefault=true,Margin=new Thickness(8)};var cancel=new Button{Content="انصراف",Width=100,IsCancel=true,Margin=new Thickness(8)};
         buttons.Children.Add(save);buttons.Children.Add(cancel);content.Children.Add(buttons);
         var dialog=new Window{Title="فرم کامل پذیرش و عیب‌یابی",Content=new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},Width=850,Height=720,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this};
-        save.Click+=(_,_)=>{if(!long.TryParse(parts.Text.Replace(",",""),out var p)||p<0||!long.TryParse(labor.Text.Replace(",",""),out var l)||l<0){MessageBox.Show("مبالغ باید عدد صحیح نامنفی باشند.");return;}dialog.DialogResult=true;};
+        save.Click+=(_,_)=>{if(!long.TryParse(NormalizeDigits(parts.Text).Replace(",","").Replace("٬",""),out var p)||p<0||!long.TryParse(NormalizeDigits(labor.Text).Replace(",","").Replace("٬",""),out var l)||l<0){MessageBox.Show("مبالغ باید عدد صحیح نامنفی باشند.");return;}dialog.DialogResult=true;};
         if(dialog.ShowDialog()!=true)return null;
         var checks=faultBoxes.Where(x=>x.IsChecked==true).Select(x=>x.Content.ToString()??"").ToList();
         checks.AddRange(keypadBoxes.Where(x=>x.IsChecked==true).Select(x=>"دکمه: "+x.Content));
         var physical=physicalBoxes.Where(x=>x.IsChecked==true).Select(x=>x.Content.ToString()??"").ToList();
         if(!string.IsNullOrWhiteSpace(other.Text))physical.Add(other.Text.Trim());
-        return new IntakeFormData(reported.Text.Trim(),diagnosis.Text.Trim(),long.Parse(parts.Text.Replace(",","")),long.Parse(labor.Text.Replace(",","")),power.SelectedItem?.ToString()??"",checks.Distinct().ToArray(),physical.Distinct().ToArray());
+        return new IntakeFormData(reported.Text.Trim(),diagnosis.Text.Trim(),long.Parse(NormalizeDigits(parts.Text).Replace(",","").Replace("٬","")),long.Parse(NormalizeDigits(labor.Text).Replace(",","").Replace("٬","")),power.SelectedItem?.ToString()??"",checks.Distinct().ToArray(),physical.Distinct().ToArray());
     }
 
     private async Task EditIntakeAsync()
@@ -661,10 +661,20 @@ public partial class MainWindow : Window
         return dialog.ShowDialog()==true?box.Password:"";
     }
 
+    private static string NormalizeDigits(string value)
+    {
+        var chars=value.ToCharArray();
+        for(var i=0;i<chars.Length;i++){
+            if(chars[i]>='۰'&&chars[i]<='۹')chars[i]=(char)('0'+chars[i]-'۰');
+            else if(chars[i]>='٠'&&chars[i]<='٩')chars[i]=(char)('0'+chars[i]-'٠');
+        }
+        return new string(chars);
+    }
+
     private static long ReadLong(string prompt,string initial)
     {
-        var value=Interaction.InputBox(prompt,"ShopManager",initial);
-        if(!long.TryParse(value.Replace(",","").Replace("٬",""),out var result)||result<0)throw new InvalidOperationException("مقدار عددی نامعتبر است.");
+        var value=NormalizeDigits(Interaction.InputBox(prompt,"ShopManager",initial)).Replace(",","").Replace("٬","");
+        if(!long.TryParse(value,out var result)||result<0)throw new InvalidOperationException("مقدار عددی نامعتبر است.");
         return result;
     }
 }
