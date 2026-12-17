@@ -48,10 +48,17 @@ app.MapGet("/backups", async (HttpContext ctx) =>
 });
 app.MapPost("/backups", async (HttpContext ctx) =>
 {
-    var device = await Auth(ctx, cs);
-    if (device is null) return Denied();
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
+        return Denied();
     try { return Results.Json(await Store.CreateBackup(cs, root)); }
     catch (Exception ex) { return Results.Json(new { error = "ساخت نسخه پشتیبان ناموفق بود", detail = ex.Message }, statusCode: 500); }
+});
+app.MapPost("/local/operation", async (HttpContext ctx, JsonElement operation) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
+        return Denied();
+    try { return Results.Json(new { ok = true, result = await Store.Apply(cs, operation, "local-master") }); }
+    catch (ArgumentException ex) { return Results.Json(new { ok = false, error = ex.Message }, statusCode: 400); }
 });
 app.MapPost("/operation", async (HttpContext ctx, JsonElement operation) =>
 {
@@ -184,6 +191,8 @@ static class Store
         if(op.ValueKind!=JsonValueKind.Object)throw new ArgumentException("اطلاعات درخواست معتبر نیست");
         var id=Get("operation_id",Get("ref"));var reference=Get("ref");var kind=Get("kind");
         if(id.Length<12||reference.Length<12)throw new ArgumentException("شناسه عملیات معتبر نیست");
+        if(device!="local-master" && new[]{"job_intake","consume","job_save","customer_update","customer_delete","job_update","job_delete"}.Contains(kind))
+            throw new ArgumentException("این عملیات فقط از سیستم اصلی ویندوز قابل انجام است");
         await using var db=new SqliteConnection(cs);await db.OpenAsync();await using var tx=db.BeginTransaction();
         await using(var prior=db.CreateCommand()){prior.Transaction=tx;prior.CommandText="SELECT result_json FROM sync_operations WHERE operation_id=$id";prior.Parameters.AddWithValue("$id",id);var old=await prior.ExecuteScalarAsync();if(old is string json){var doc=JsonDocument.Parse(json);var priorResult=doc.RootElement.EnumerateObject().ToDictionary(x=>x.Name,x=>(object?)x.Value.Clone());priorResult["duplicate"]=true;await tx.CommitAsync();return priorResult;}}
         object result;
