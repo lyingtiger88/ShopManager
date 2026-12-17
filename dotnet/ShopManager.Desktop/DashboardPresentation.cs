@@ -241,7 +241,7 @@ public partial class MainWindow
         };
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock { Text = title, FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(112, 126, 146)) });
-        stack.Children.Add(new TextBlock { Text = value, FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(accent)!), Margin = new Thickness(0, 8, 0, 3), TextTrimming = TextTrimming.CharacterEllipsis });
+        stack.Children.Add(new TextBlock { Text = value, FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = (Brush)new BrushConverter().ConvertFrom(accent)!, Margin = new Thickness(0, 8, 0, 3), TextTrimming = TextTrimming.CharacterEllipsis });
         stack.Children.Add(new TextBlock { Text = note, FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(145, 155, 169)), TextTrimming = TextTrimming.CharacterEllipsis });
         card.Child = stack;
         SummaryCardsPanel.Children.Add(card);
