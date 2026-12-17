@@ -170,20 +170,7 @@
                                         <TextBox x:Name="DashboardSearchBox" Width="250" HorizontalAlignment="Right" ToolTip="جستجو در کد، مشتری، تلفن، دستگاه و ایراد" TextChanged="DashboardSearchBox_TextChanged"/>
                                         <ComboBox x:Name="DashboardStatusFilter" Grid.Column="1" Width="175" SelectionChanged="DashboardStatusFilter_SelectionChanged"/>
                                     </Grid>
-                                    <DataGrid x:Name="DashboardRepairsGrid" MinHeight="390" MaxHeight="540" SelectionMode="Single" SelectionUnit="FullRow">
-                                        <DataGrid.Columns>
-                                            <DataGridTextColumn Header="کد تعمیر" Binding="{Binding [OrderCode]}" Width="105"/>
-                                            <DataGridTextColumn Header="نام مشتری" Binding="{Binding [Customer]}" Width="*"/>
-                                            <DataGridTextColumn Header="تماس" Binding="{Binding [Phone]}" Width="112"/>
-                                            <DataGridTextColumn Header="دستگاه" Binding="{Binding [Device]}" Width="145"/>
-                                            <DataGridTextColumn Header="ایراد" Binding="{Binding [Problem]}" Width="150"/>
-                                            <DataGridTextColumn Header="وضعیت" Binding="{Binding [Status]}" Width="110"/>
-                                            <DataGridTextColumn Header="تاریخ" Binding="{Binding [Created]}" Width="100"/>
-                                            <DataGridTextColumn Header="مبلغ" Binding="{Binding [Total]}" Width="125"/>
-                                            <DataGridTextColumn Header="" Binding="{Binding [Id]}" Visibility="Collapsed"/>
-                                            <DataGridTextColumn Header="" Binding="{Binding [SearchText]}" Visibility="Collapsed"/>
-                                        </DataGrid.Columns>
-                                    <TextBlock DockPanel.Dock="Bottom" Text="جستجو و فیلتر این جدول مستقل از بخش‌های دیگر است." Foreground="#8A95A5" FontSize="10" Margin="2,8,2,0"/>
+                                                                        <TextBlock DockPanel.Dock="Bottom" Text="جستجو و فیلتر این جدول مستقل از بخش‌های دیگر است." Foreground="#8A95A5" FontSize="10" Margin="2,8,2,0"/>
                                     <DataGrid x:Name="DashboardRepairsGrid" MinHeight="390" MaxHeight="540" SelectionMode="Single" SelectionUnit="FullRow">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="کد تعمیر" Binding="{Binding [OrderCode]}" Width="105"/>
