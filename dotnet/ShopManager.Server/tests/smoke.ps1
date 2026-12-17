@@ -18,6 +18,14 @@ try {
     $customerRef = [guid]::NewGuid().ToString()
     $customer = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="customer"; ref=$customerRef; first_name="CI"; last_name="Tester"; phone="0000000000" } | ConvertTo-Json)
     if (-not $customer.ok -or $customer.result.id -le 0) { throw "Customer operation failed." }
+    $duplicateCustomer = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="customer"; ref=$customerRef; first_name="CI"; last_name="Tester"; phone="0000000000" } | ConvertTo-Json)
+    if (-not $duplicateCustomer.ok -or $duplicateCustomer.result.id -ne $customer.result.id -or -not $duplicateCustomer.result.duplicate) { throw "Customer idempotency check failed." }
+
+    $itemRef = [guid]::NewGuid().ToString()
+    $item = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="item"; ref=$itemRef; sku=("CI-"+[guid]::NewGuid().ToString("N").Substring(0,8)); name="CI test part"; qty=2; cost=100; price=200 } | ConvertTo-Json)
+    if (-not $item.ok -or $item.result.id -le 0) { throw "Item creation operation failed." }
+    $stock = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="stock_receipt"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); item_id=$item.result.id; qty=3; reason="CI smoke test" } | ConvertTo-Json)
+    if (-not $stock.ok -or $stock.result.received -ne 3) { throw "Stock receipt operation failed." }
 
     $jobRef = [guid]::NewGuid().ToString()
     $job = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="job"; ref=$jobRef; customer_id=$customer.result.id; device="CI test device"; reported="Smoke test"; power_state="روشن"; checks=@(); physical_conditions=@() } | ConvertTo-Json -Depth 5)
@@ -34,7 +42,7 @@ try {
     $snapshot = Invoke-RestMethod -Uri "http://127.0.0.1:8765/snapshot" -Headers $headers
     if (-not ($snapshot.customers | Where-Object { $_.client_ref -eq $customerRef })) { throw "Customer missing from snapshot." }
     if (-not ($snapshot.jobs | Where-Object { $_.id -eq $job.result.id })) { throw "Job missing from snapshot." }
-    Write-Host "Runtime API smoke test passed: pairing, customer, job, status, payment, snapshot."
+    Write-Host "Runtime API smoke test passed: pairing, customer, idempotency, item, stock receipt, job, status, payment, snapshot."
 }
 finally {
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
