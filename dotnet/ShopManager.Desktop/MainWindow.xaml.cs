@@ -341,8 +341,11 @@ public partial class MainWindow : Window
             $"شماره تماس: {job.GetProperty("phone").GetString()}",$"آدرس: {job.GetProperty("address").GetString()}","",
             "مشخصات دستگاه",$"دستگاه: {job.GetProperty("device").GetString()}",
             $"وضعیت هنگام تحویل: {job.GetProperty("power_state").GetString()}",
+            $"وضعیت پرونده: {job.GetProperty("status").GetString()}",
             $"عیب اعلامی مشتری: {job.GetProperty("problem").GetString()}",
-            $"تشخیص اولیه تعمیرکار: {job.GetProperty("diagnosed_fault").GetString()}","",
+            $"تشخیص اولیه تعمیرکار: {job.GetProperty("diagnosed_fault").GetString()}",
+            $"برآورد اولیه قطعات: {job.GetProperty("estimate_parts").GetInt64():N0}",
+            $"برآورد اولیه دستمزد: {job.GetProperty("estimate_labor").GetInt64():N0}","",
             "وضعیت فیزیکی و قطعات"
         };
         lines.AddRange(physical.Count>0?physical.Select(x=>"• "+x):new[]{"موردی ثبت نشده"});
