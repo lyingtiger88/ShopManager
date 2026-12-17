@@ -595,12 +595,28 @@ public partial class MainWindow : Window
         await ExportIntakeReportAsync(id);
         await LoadJobsWithActionsAsync();
     }
+    private sealed record ItemOption(long Id,string Display,int Available);
+    private async Task<ItemOption?> PickItemAsync()
+    {
+        await RefreshSnapshotAsync();
+        var options=_snapshot!.RootElement.GetProperty("items").EnumerateArray()
+            .Select(x=>new ItemOption(x.GetProperty("id").GetInt64(),$"{x.GetProperty("sku").GetString()} | {x.GetProperty("name").GetString()} | موجودی {x.GetProperty("qty").GetInt32()}",x.GetProperty("qty").GetInt32())).ToList();
+        if(options.Count==0)throw new InvalidOperationException("هیچ کالایی در انبار ثبت نشده است.");
+        var picker=new ComboBox{ItemsSource=options,DisplayMemberPath="Display",SelectedIndex=0,MinWidth=420,Margin=new Thickness(10)};
+        var ok=new Button{Content="انتخاب کالا",Width=130,IsDefault=true,Margin=new Thickness(8)};
+        var panel=new StackPanel{Margin=new Thickness(12)};panel.Children.Add(picker);panel.Children.Add(ok);
+        var dialog=new Window{Title="انتخاب قطعه از انبار",Content=panel,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this,ResizeMode=ResizeMode.NoResize};
+        ok.Click+=(_,_)=>dialog.DialogResult=true;
+        return dialog.ShowDialog()==true?picker.SelectedItem as ItemOption:null;
+    }
+
     private async Task ConsumeItemsAsync()
     {
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
-        var itemId=ReadLong("شناسه کالا از جدول انبار","0");var qty=ReadLong("تعداد مصرف","1");
-        if(itemId<=0||qty<=0)throw new InvalidOperationException("کالا و تعداد معتبر نیستند.");
-        await RunOperationAsync(new{kind="consume",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),items=new[]{new{item_id=itemId,qty}}});
+        var item=await PickItemAsync();if(item is null)return;
+        var qty=ReadLong("تعداد مصرف", "1");
+        if(qty<=0||qty>item.Available)throw new InvalidOperationException($"تعداد باید بین ۱ و {item.Available} باشد.");
+        await RunOperationAsync(new{kind="consume",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),items=new[]{new{item_id=item.Id,qty}}});
         await LoadJobsWithActionsAsync();
     }
     private async Task EditJobAsync()
