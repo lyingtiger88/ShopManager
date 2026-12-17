@@ -247,6 +247,7 @@ public partial class MainWindow : Window
     {
         var currency=Interaction.InputBox("واحد پول (مثلاً تومان یا ریال)","واحد پول",current);
         if(string.IsNullOrWhiteSpace(currency))return;
+        if(currency is not ("تومان" or "ریال"))throw new InvalidOperationException("واحد پول فقط می‌تواند تومان یا ریال باشد.");
         await RunOperationAsync(new{kind="settings_set",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),key="currency",value=currency});
         Settings_Click(this,new RoutedEventArgs());
     }
