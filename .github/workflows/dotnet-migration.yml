@@ -23,6 +23,8 @@ jobs:
         run: dotnet restore dotnet/ShopManager.Server/ShopManager.Server.csproj
       - name: Build
         run: dotnet build dotnet/ShopManager.Server/ShopManager.Server.csproj --no-restore --configuration Release
+      - name: Build Windows desktop application
+        run: dotnet build dotnet/ShopManager.Desktop/ShopManager.Desktop.csproj --configuration Release
       - name: Runtime API smoke test
         shell: pwsh
         run: ./dotnet/ShopManager.Server/tests/smoke.ps1
