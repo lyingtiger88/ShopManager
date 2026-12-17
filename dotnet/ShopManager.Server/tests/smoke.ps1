@@ -18,6 +18,13 @@ try {
     $paired = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/pair" -ContentType "application/json" -Body (@{ pairing_code=$pairCode; device_name="CI smoke test" } | ConvertTo-Json)
     $headers = @{ "X-ShopManager-Token" = $paired.device_token }
 
+    $invalidSessionRejected = $false
+    try {
+        $invalidSession = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/license/session" -ContentType "application/json" -Body (@{ access_token="not-a-real-supabase-token" } | ConvertTo-Json)
+        if (-not $invalidSession.canWrite) { $invalidSessionRejected = $true }
+    } catch { $invalidSessionRejected = $true }
+    if (-not $invalidSessionRejected) { throw "The license gate accepted an invalid account session." }
+
     $licenseBlocked = $false
     try {
         Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/operation" -Headers $headers -ContentType "application/json" -Body (@{ kind="customer"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); first_name="Blocked"; last_name="Write"; phone="0000000000" } | ConvertTo-Json) | Out-Null
