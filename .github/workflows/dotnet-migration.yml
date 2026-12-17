@@ -31,6 +31,8 @@ jobs:
         run: dotnet build dotnet/ShopManager.Desktop/ShopManager.Desktop.csproj --configuration Release
       - name: Build isolated Debug server for CI entitlement tests
         run: dotnet build dotnet/ShopManager.Server/ShopManager.Server.csproj --configuration Debug
+      - name: Build legacy database migration fixture
+        run: dotnet build dotnet/ShopManager.Server/tests/LegacyDbFixture/LegacyDbFixture.csproj --configuration Release
       - name: Runtime API smoke test
         shell: pwsh
         run: ./dotnet/ShopManager.Server/tests/smoke.ps1
