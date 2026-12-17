@@ -237,6 +237,16 @@ public partial class MainWindow : Window
         summary.Rows.Add("مبالغ دریافت‌شده",paid.ToString("N0"));
         summary.Rows.Add("مانده مطالبات",Math.Max(0,parts+labor-discount-paid).ToString("N0"));
         RecordsGrid.ItemsSource=summary.DefaultView;
+        AddAction("خروجی گزارش PDF/HTML",async()=>await ExportSummaryReportAsync(summary));
+    }
+    private async Task ExportSummaryReportAsync(DataTable summary)
+    {
+        var rows=new StringBuilder();
+        foreach(DataRow row in summary.Rows)rows.Append($"<tr><th>{H(row[0]?.ToString())}</th><td>{H(row[1]?.ToString())}</td></tr>");
+        var html=$"<!doctype html><html lang='fa' dir='rtl'><meta charset='utf-8'><title>گزارش ShopManager</title><style>body{{font:16px Tahoma;direction:rtl;max-width:850px;margin:30px auto;line-height:2}}table{{width:100%;border-collapse:collapse}}td,th{{border:1px solid #aaa;padding:9px;text-align:right}}@media print{{button{{display:none}}}}</style><body><h1>گزارش مدیریتی ShopManager</h1><p>تاریخ تهیه: {DateTime.Now:yyyy-MM-dd HH:mm}</p><table>{rows}</table><button onclick='window.print()'>چاپ / ذخیره PDF</button></body></html>";
+        var htmlPath=AppDataPath("Reports",$"summary_{DateTime.Now:yyyyMMdd_HHmmss}.html");
+        await File.WriteAllTextAsync(htmlPath,html,Encoding.UTF8);
+        await OpenReportAsync(htmlPath,Path.ChangeExtension(htmlPath,".pdf"));
     }
     private async Task ShowInvoiceAsync()
     {
