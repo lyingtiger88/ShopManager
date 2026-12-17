@@ -165,9 +165,15 @@ public partial class MainWindow : Window
     private async Task ShowInvoiceAsync()
     {
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
-        var total=Convert.ToInt64(row["estimate_parts"])+Convert.ToInt64(row["labor"])-Convert.ToInt64(row["discount"]);
-        var paid=Convert.ToInt64(row["paid"]);
-        MessageBox.Show($"مشتری: {row["customer_name"]}\nدستگاه: {row["device"]}\nقطعات برآوردی: {row["estimate_parts"]}\nدستمزد: {row["labor"]}\nتخفیف: {row["discount"]}\nجمع: {total}\nپرداخت: {paid}\nمانده: {Math.Max(0,total-paid)}","خلاصه فاکتور");
+        await RefreshSnapshotAsync();
+        var id=Convert.ToInt64(row["id"]);
+        long parts=0;
+        foreach(var line in _snapshot!.RootElement.GetProperty("job_items").EnumerateArray())
+            if(line.GetProperty("job_id").GetInt64()==id)
+                parts+=line.GetProperty("qty").GetInt32()*line.GetProperty("unit_price").GetInt64();
+        var labor=Convert.ToInt64(row["labor"]);var discount=Convert.ToInt64(row["discount"]);var paid=Convert.ToInt64(row["paid"]);
+        var total=Math.Max(0,parts+labor-discount);
+        MessageBox.Show($"مشتری: {row["customer_name"]}\nدستگاه: {row["device"]}\nقطعات مصرفی: {parts}\nدستمزد: {labor}\nتخفیف: {discount}\nجمع: {total}\nپرداخت: {paid}\nمانده: {Math.Max(0,total-paid)}","خلاصه فاکتور");
     }
 
     private async void Backups_Click(object sender,RoutedEventArgs e)
