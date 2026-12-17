@@ -1,37 +1,32 @@
-# ShopManager .NET server
+# ShopManager .NET migration
 
-.NET 10 migration of the ShopManager LAN master API. The service uses the same Windows data directory and SQLite filename as the Python master:
+The .NET 10 Windows master and WPF desktop are being migrated on `rewrite/shopmanager-dotnet`. The original Python implementation and `main` branch remain intact until migration acceptance.
 
-`%APPDATA%\ShopManager\shopmanager.sqlite3`
+## Runtime and data compatibility
 
-The Python implementation remains the fallback and must not be run at the same time against the live database until the migration is complete and the backup/restore procedure has been validated.
+- Uses the existing Windows database: `%APPDATA%\\ShopManager\\shopmanager.sqlite3`.
+- Android remains Java and continues to use the existing pairing, token, snapshot, and operation API contract.
+- Do not run the Python and .NET master services against the same live database at the same time.
+- The LAN service listens on port 8765. Use a trusted private LAN only; TLS is required before exposing it outside that boundary.
 
-## Implemented
+## Implemented in .NET
 
-- `GET /health`
-- `POST /pair`: per-device random token, stored as SHA-256 hash
-- `GET /snapshot`: authenticated master read model
-- `POST /operation`: idempotent operations for customer creation, item creation, repair creation/intake, stock receipt/consumption, job totals/status/payment, customer update/delete, and repair update/delete
-- `GET /backups`: authenticated backup listing; `POST /backups`: loopback-only verified backup creation; loopback restore validates integrity and creates a safety backup first\n- Loopback-only `/local/operation`, `/local/devices`, and `/local/devices/{id}/revoke` for Windows master actions and device administration
-- Pairing and operation audit records; paired-device last-seen timestamps
-- Automatic verified backup if none exists, then at least once every 24 hours; retain latest 30 backups
-- Initial WPF desktop shell with dashboard, customer/item/repair lists, customer selection, searchable device-catalog selection, full repair-intake checklists (including keypad and physical-condition checks), item creation, stock receipt, status/payment updates, backup listing/creation/restore, paired-device revocation, local settings, and Python-compatible PBKDF2 app-password verification\n- Windows CI restore, server build, WPF build, and runtime API smoke tests
+- .NET 10 LAN master API, SQLite schema initialization, legacy-column migrations, pairing, hashed device tokens, idempotent operations, and audit records.
+- Android-compatible customer, item, repair, stock receipt, status, payment, and snapshot operations.
+- Loopback-only Windows master operations for intake, inventory consumption, financial totals, customer/job maintenance, settings, password management, and device administration.
+- Verified database backup and restore, pre-restore safety backup, daily backup worker, and 30-backup retention.
+- WPF desktop dashboard and customer, inventory, repair, invoice, reporting, settings, backup, and paired-device screens.
+- Repair intake checklist, device catalog selection, intake PDF/HTML/PNG archive, invoice and report PDF/HTML export, and local app-password protection compatible with the Python PBKDF2 format.
+- Currency and the three legacy desktop themes (navy neon, simple dark, light) are stored in the shared settings table.
+- Windows CI builds server and WPF, runs API smoke tests, publishes a self-contained x64 package, compiles the Inno Setup installer, and uploads the artifact.
 
-## Still to migrate
+## Acceptance gates before removing Python
 
-- Windows desktop UI and its complete workflows
-- Intake PDF/PNG archive and invoice generation/export
-- Licensing/account session integration (the C# entitlement client is ported but not yet wired into an account/session UI)
-- Device administration UI (list/revoke)
-- Verified restore workflow and migration of existing databases on real customer installations
-- Android end-to-end compatibility tests on a real device/network
+1. Complete a side-by-side workflow audit against every Python desktop action and resolve remaining behavioral differences.
+2. Integrate Kaliia account sign-in/session refresh and server-authoritative entitlement checks. The entitlement client must not be treated as complete until every write path is enforced.
+3. Validate Android compatibility on physical devices over LAN, including retries, duplicate operations, revoked devices, and offline/reconnect behavior.
+4. Test schema migration and restore against copies of real-world databases, including rollback and active-client scenarios.
+5. Validate installer first install, upgrade, repair, uninstall, and preservation of user data.
+6. Complete manual usability and regression testing on supported Windows versions.
 
-## Development
-
-Requires .NET 10 SDK.
-
-```powershell
-dotnet run --project dotnet/ShopManager.Server/ShopManager.Server.csproj
-```
-
-The server listens on port 8765. Pairing tokens are created at startup in `%APPDATA%\ShopManager\pairing_token.txt`. Use a trusted private LAN only; HTTPS/TLS must be added before exposing the service beyond a private network.
+Python files, Python dependencies, and the Python test workflow must remain until all acceptance gates pass. The PR must remain a draft until then.
