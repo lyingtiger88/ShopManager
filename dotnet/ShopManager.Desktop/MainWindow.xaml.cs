@@ -270,24 +270,35 @@ public partial class MainWindow : Window
         var items=root.GetProperty("items").EnumerateArray().ToList();
         var jobs=root.GetProperty("jobs").EnumerateArray().ToList();
         var used=root.GetProperty("job_items").EnumerateArray().ToList();
+        var currency="تومان";
+        using(var settingsResponse=await _http.GetAsync("local/settings")){
+            settingsResponse.EnsureSuccessStatusCode();
+            using var settings=JsonDocument.Parse(await settingsResponse.Content.ReadAsStringAsync());
+            if(settings.RootElement.TryGetProperty("currency",out var currencyValue))currency=currencyValue.GetString()??"تومان";
+        }
         long parts=used.Sum(x=>x.GetProperty("qty").GetInt32()*x.GetProperty("unit_price").GetInt64());
         long labor=jobs.Sum(x=>x.GetProperty("labor").GetInt64());
         long discount=jobs.Sum(x=>x.GetProperty("discount").GetInt64());
         long paid=jobs.Sum(x=>x.GetProperty("paid").GetInt64());
         long inventoryCost=items.Sum(x=>x.GetProperty("qty").GetInt32()*x.GetProperty("cost").GetInt64());
         long inventoryRetail=items.Sum(x=>x.GetProperty("qty").GetInt32()*x.GetProperty("price").GetInt64());
-        summary.Rows.Add("تعداد مشتریان",customers);
+        var active=jobs.Count(x=>x.GetProperty("status").GetString() is not ("تحویل شده" or "تکمیل شده"));
+        var lowStock=items.Count(x=>x.GetProperty("qty").GetInt32()<=2);
+        var receivable=Math.Max(0,parts+labor-discount-paid);
+        summary.Rows.Add("کل پرونده‌ها",jobs.Count);
+        summary.Rows.Add("پرونده‌های فعال",active);
+        summary.Rows.Add("مشتریان",customers);
+        summary.Rows.Add("دریافتی ثبت‌شده",$"{paid:N0} {currency}");
+        summary.Rows.Add("اقلام کم‌موجود (۲ عدد یا کمتر)",lowStock);
         summary.Rows.Add("تعداد کالاها",items.Count);
-        summary.Rows.Add("تعداد پرونده‌ها",jobs.Count);
         summary.Rows.Add("تعداد تراکنش‌های انبار",root.GetProperty("stock_log").GetArrayLength());
-        summary.Rows.Add("تعداد قطعات مصرف‌شده",used.Count);
-        summary.Rows.Add("ارزش خرید موجودی",inventoryCost.ToString("N0"));
-        summary.Rows.Add("ارزش فروش موجودی",inventoryRetail.ToString("N0"));
-        summary.Rows.Add("جمع قطعات مصرف‌شده",parts.ToString("N0"));
-        summary.Rows.Add("جمع دستمزدها",labor.ToString("N0"));
-        summary.Rows.Add("تخفیف‌ها",discount.ToString("N0"));
-        summary.Rows.Add("مبالغ دریافت‌شده",paid.ToString("N0"));
-        summary.Rows.Add("مانده مطالبات",Math.Max(0,parts+labor-discount-paid).ToString("N0"));
+        summary.Rows.Add("تعداد ردیف‌های قطعات مصرف‌شده",used.Count);
+        summary.Rows.Add("ارزش خرید موجودی",$"{inventoryCost:N0} {currency}");
+        summary.Rows.Add("ارزش فروش موجودی",$"{inventoryRetail:N0} {currency}");
+        summary.Rows.Add("جمع قطعات مصرف‌شده",$"{parts:N0} {currency}");
+        summary.Rows.Add("جمع دستمزدها",$"{labor:N0} {currency}");
+        summary.Rows.Add("تخفیف‌ها",$"{discount:N0} {currency}");
+        summary.Rows.Add("مانده مطالبات",$"{receivable:N0} {currency}");
         RecordsGrid.ItemsSource=summary.DefaultView;
         AddAction("خروجی گزارش PDF/HTML",async()=>await ExportSummaryReportAsync(summary));
     }
@@ -468,6 +479,7 @@ public partial class MainWindow : Window
 
     private async Task EditCustomerAsync()
     {
+        if(!await RequirePasswordAsync())return;
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا مشتری را انتخاب کنید.");
         var id=Convert.ToInt64(row["id"]);
         var first=Interaction.InputBox("نام", "ویرایش مشتری",row["first_name"].ToString()??"");
@@ -481,6 +493,7 @@ public partial class MainWindow : Window
     }
     private async Task DeleteCustomerAsync()
     {
+        if(!await RequirePasswordAsync())return;
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا مشتری را انتخاب کنید.");
         if(MessageBox.Show("مشتری حذف شود؟ فقط مشتری بدون پرونده قابل حذف است.","تأیید",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
         await RunOperationAsync(new{kind="customer_delete",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=Convert.ToInt64(row["id"])});
@@ -673,6 +686,7 @@ public partial class MainWindow : Window
     }
     private async Task EditJobAsync()
     {
+        if(!await RequirePasswordAsync())return;
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
         var device=Interaction.InputBox("مدل دستگاه","ویرایش پرونده",row["device"].ToString()??"");
         var problem=Interaction.InputBox("شرح عیب","ویرایش پرونده",row["problem"].ToString()??"");
@@ -682,6 +696,7 @@ public partial class MainWindow : Window
     }
     private async Task DeleteJobAsync()
     {
+        if(!await RequirePasswordAsync())return;
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
         if(MessageBox.Show("پرونده حذف شود؟ قطعات مصرف‌شده به انبار برمی‌گردند.","تأیید",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
         await RunOperationAsync(new{kind="job_delete",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"])});
