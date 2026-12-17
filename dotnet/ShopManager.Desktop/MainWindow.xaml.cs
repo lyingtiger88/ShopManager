@@ -534,9 +534,13 @@ public partial class MainWindow : Window
     {
         var customerId=await PickCustomerAsync();if(customerId is null)return;
         var device=PickDeviceModel();if(string.IsNullOrWhiteSpace(device))return;
-        var reported=Interaction.InputBox("عیب اعلامی","پذیرش");
-        await RunOperationAsync(new{kind="job",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=customerId.Value,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
+        var reported=Interaction.InputBox("عیب اعلامی مشتری","پذیرش");
+        var jobRef=Guid.NewGuid().ToString();
+        await RunOperationAsync(new{kind="job",@ref=jobRef,operation_id=Guid.NewGuid().ToString(),customer_id=customerId.Value,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
         await LoadJobsWithActionsAsync();
+        foreach(var entry in RecordsGrid.Items)
+            if(entry is DataRowView row&&row.Row.Table.Columns.Contains("client_ref")&&row["client_ref"].ToString()==jobRef){RecordsGrid.SelectedItem=row;break;}
+        if(RecordsGrid.SelectedItem is DataRowView)await EditIntakeAsync();
     }
 
     private sealed record IntakeFormData(string Reported,string Diagnosis,long EstimateParts,long EstimateLabor,string Power,string[] Checks,string[] Physical);
