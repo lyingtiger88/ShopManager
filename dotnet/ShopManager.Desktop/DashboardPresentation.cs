@@ -64,7 +64,7 @@ public partial class MainWindow
             AddMetricCard("در حال تعمیر", repairing.ToString("N0", Fa()), "در حال انجام", "#2876A8");
             AddMetricCard("تکمیل‌شده", completed.ToString("N0", Fa()), "آماده تعیین تکلیف", "#26845B");
             AddMetricCard("تحویل‌شده", delivered.ToString("N0", Fa()), "پرونده‌های بسته", "#68778B");
-            AddMetricCard("مطالبات باقی‌مانده", $"{totalReceivable.ToString(\"N0\", Fa())} {currency}", "بر اساس فاکتورهای ثبت‌شده", "#A45A38");
+            AddMetricCard("مطالبات باقی‌مانده", string.Format(Fa(), "{0:N0} {1}", totalReceivable, currency), "بر اساس فاکتورهای ثبت‌شده", "#A45A38");
 
             DashboardStatusFilter.Items.Clear();
             DashboardStatusFilter.Items.Add(new ComboBoxItem { Content = "همه وضعیت‌ها", Tag = "all" });
