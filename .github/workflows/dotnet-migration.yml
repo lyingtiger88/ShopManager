@@ -28,3 +28,13 @@ jobs:
       - name: Runtime API smoke test
         shell: pwsh
         run: ./dotnet/ShopManager.Server/tests/smoke.ps1
+      - name: Publish self-contained Windows x64 package
+        shell: pwsh
+        run: ./dotnet/publish-windows.ps1
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShopManager-win-x64
+          path: artifacts/ShopManager/
+          if-no-files-found: error
+          retention-days: 14
