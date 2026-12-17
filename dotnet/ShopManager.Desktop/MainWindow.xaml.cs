@@ -131,10 +131,7 @@ public partial class MainWindow : Window
     private async void Dashboard_Click(object sender,RoutedEventArgs e)=>await DashboardAsync();
     private async void Customers_Click(object sender,RoutedEventArgs e)
     {
-        await LoadAsync("مشتریان","مدیریت پرونده مشتریان","customers");
-        AddAction("ثبت مشتری",async()=>await AddCustomerAsync());
-        AddAction("ویرایش مشتری",async()=>await EditCustomerAsync());
-        AddAction("حذف مشتری",async()=>await DeleteCustomerAsync());
+        await LoadCustomersWithActionsAsync();
     }
     private async void Inventory_Click(object sender,RoutedEventArgs e)
     {
@@ -144,14 +141,7 @@ public partial class MainWindow : Window
     }
     private async void Jobs_Click(object sender,RoutedEventArgs e)
     {
-        await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");
-        AddAction("ثبت پذیرش",async()=>await AddJobAsync());
-        AddAction("جزئیات پذیرش",async()=>await EditIntakeAsync());
-        AddAction("مصرف قطعات",async()=>await ConsumeItemsAsync());
-        AddAction("ویرایش پرونده",async()=>await EditJobAsync());
-        AddAction("حذف پرونده",async()=>await DeleteJobAsync());
-        AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());
-        AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
+        await LoadJobsWithActionsAsync();
     }
     private async void Invoices_Click(object sender,RoutedEventArgs e)
     {
@@ -220,8 +210,7 @@ public partial class MainWindow : Window
         var notes=Interaction.InputBox("یادداشت","ویرایش مشتری",row["notes"].ToString()??"");
         if(string.IsNullOrWhiteSpace(first)||string.IsNullOrWhiteSpace(last)||string.IsNullOrWhiteSpace(phone))return;
         await RunOperationAsync(new{kind="customer_update",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=id,first_name=first,last_name=last,phone,address,notes});
-        await LoadAsync("مشتریان","مدیریت پرونده مشتریان","customers");
-        AddAction("ثبت مشتری",async()=>await AddCustomerAsync());AddAction("ویرایش مشتری",async()=>await EditCustomerAsync());AddAction("حذف مشتری",async()=>await DeleteCustomerAsync());
+        await LoadCustomersWithActionsAsync();
     }
     private async Task DeleteCustomerAsync()
     {
@@ -232,6 +221,14 @@ public partial class MainWindow : Window
         AddAction("ثبت مشتری",async()=>await AddCustomerAsync());AddAction("ویرایش مشتری",async()=>await EditCustomerAsync());AddAction("حذف مشتری",async()=>await DeleteCustomerAsync());
     }
 
+    private async Task LoadCustomersWithActionsAsync()
+    {
+        await LoadAsync("مشتریان","مدیریت پرونده مشتریان","customers");
+        AddAction("ثبت مشتری",async()=>await AddCustomerAsync());
+        AddAction("ویرایش مشتری",async()=>await EditCustomerAsync());
+        AddAction("حذف مشتری",async()=>await DeleteCustomerAsync());
+    }
+
     private async Task AddCustomerAsync()
     {
         var first=Interaction.InputBox("نام مشتری","ثبت مشتری");
@@ -240,7 +237,7 @@ public partial class MainWindow : Window
         var phone=Interaction.InputBox("شماره تماس","ثبت مشتری");
         if(string.IsNullOrWhiteSpace(last)||string.IsNullOrWhiteSpace(phone))throw new InvalidOperationException("نام خانوادگی و شماره تماس الزامی هستند.");
         await RunOperationAsync(new{kind="customer",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),first_name=first,last_name=last,phone});
-        await LoadAsync("مشتریان","مدیریت پرونده مشتریان","customers");AddAction("ثبت مشتری",async()=>await AddCustomerAsync());
+        await LoadCustomersWithActionsAsync();
     }
 
     private async Task AddItemAsync()
@@ -266,7 +263,7 @@ public partial class MainWindow : Window
         var device=Interaction.InputBox("مدل دستگاه","پذیرش");if(string.IsNullOrWhiteSpace(device))return;
         var reported=Interaction.InputBox("عیب اعلامی","پذیرش");
         await RunOperationAsync(new{kind="job",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=customerId,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
-        await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");AddAction("ثبت پذیرش",async()=>await AddJobAsync());AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
+        await LoadJobsWithActionsAsync();
     }
 
     private async Task EditIntakeAsync()
@@ -277,7 +274,8 @@ public partial class MainWindow : Window
         var diagnosis=Interaction.InputBox("تشخیص تعمیرکار","جزئیات پذیرش",row["diagnosed_fault"].ToString()??"");
         var parts=ReadLong("برآورد قطعات",""+row["estimate_parts"]);
         var labor=ReadLong("برآورد دستمزد",""+row["estimate_labor"]);
-        var power=Interaction.InputBox("وضعیت دستگاه: روشن / خاموش / ثبت نشده","جزئیات پذیرش",row["power_state"].ToString()??"ثبت نشده");
+        var currentPower=row["power_state"].ToString()??"";if(currentPower=="ثبت نشده")currentPower="";
+        var power=Interaction.InputBox("وضعیت دستگاه: روشن / خاموش (برای ثبت‌نشده خالی بگذارید)","جزئیات پذیرش",currentPower);
         var checks=Interaction.InputBox("چک‌لیست عیب‌ها (با ویرگول جدا کنید)","جزئیات پذیرش","");
         var physical=Interaction.InputBox("وضعیت فیزیکی و قطعات (با ویرگول جدا کنید)","جزئیات پذیرش","");
         await RunOperationAsync(new{kind="job_intake",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=id,reported,diagnosis,estimate_parts=parts,estimate_labor=labor,power_state=power,checks=checks.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries),physical_conditions=physical.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)});
