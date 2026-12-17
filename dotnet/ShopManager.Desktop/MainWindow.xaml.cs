@@ -224,7 +224,7 @@ public partial class MainWindow : Window
         lines.Add("");lines.Add("موارد عیب و عملکرد");lines.AddRange(checks.Count>0?checks.Select(x=>"• "+x):new[]{"موردی ثبت نشده"});
         lines.Add("");lines.Add("امضای مشتری: ....................................");lines.Add("امضای تحویل‌گیرنده: ....................................");
         var html=$"<!doctype html><html lang='fa' dir='rtl'><meta charset='utf-8'><title>گزارش پذیرش {H(job.GetProperty("order_code").GetString())}</title><style>body{{font:16px Tahoma;direction:rtl;max-width:850px;margin:35px auto;line-height:2}}@media print{{button{{display:none}}}}</style><body><h1>{H(lines[0])}</h1>{string.Join("",lines.Skip(1).Select(line=>$"<p>{H(line)}</p>"))}<button onclick='window.print()'>چاپ / ذخیره PDF</button></body></html>";
-        var code=job.GetProperty("order_code").GetString()??$"JOB-{id}";
+        var code=$"intake_{id}";
         var htmlPath=AppDataPath("Archive","IntakeReports",$"{code}.html");
         await File.WriteAllTextAsync(htmlPath,html,Encoding.UTF8);
         var reportText=string.Join("\n",lines);
@@ -239,7 +239,7 @@ public partial class MainWindow : Window
     private static List<string> JsonArrayText(JsonElement obj,string key)
     {
         if(!obj.TryGetProperty(key,out var value)||value.ValueKind!=JsonValueKind.String)return new();
-        try{return JsonDocument.Parse(value.GetString()??"[]").RootElement.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()??"").Where(x=>x.Length>0).ToList();}
+        try{using var document=JsonDocument.Parse(value.GetString()??"[]");return document.RootElement.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()??"").Where(x=>x.Length>0).ToList();}
         catch{return new();}
     }
 
