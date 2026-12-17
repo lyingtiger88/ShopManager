@@ -138,7 +138,7 @@ static class Store
         var id=Get("operation_id",Get("ref"));var reference=Get("ref");var kind=Get("kind");
         if(id.Length<12||reference.Length<12)throw new ArgumentException("شناسه عملیات معتبر نیست");
         await using var db=new SqliteConnection(cs);await db.OpenAsync();await using var tx=db.BeginTransaction();
-        await using(var prior=db.CreateCommand()){prior.Transaction=tx;prior.CommandText="SELECT result_json FROM sync_operations WHERE operation_id=$id";prior.Parameters.AddWithValue("$id",id);var old=await prior.ExecuteScalarAsync();if(old is string json){await tx.CommitAsync();return new {duplicate=true,result=JsonDocument.Parse(json).RootElement};}}
+        await using(var prior=db.CreateCommand()){prior.Transaction=tx;prior.CommandText="SELECT result_json FROM sync_operations WHERE operation_id=$id";prior.Parameters.AddWithValue("$id",id);var old=await prior.ExecuteScalarAsync();if(old is string json){var doc=JsonDocument.Parse(json);var priorResult=doc.RootElement.EnumerateObject().ToDictionary(x=>x.Name,x=>(object?)x.Value.Clone());priorResult["duplicate"]=true;await tx.CommitAsync();return priorResult;}}
         object result;
         if(kind=="customer"){
             var first=Clip(Get("first_name"),75);var last=Clip(Get("last_name"),75);var phone=Clip(Get("phone"),40);
