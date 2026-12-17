@@ -77,6 +77,10 @@ internal static class KaliiaLicenseGate
 
     public static async Task<bool> CanWriteAsync()
     {
+#if DEBUG
+        // CI-only switch: unavailable in Release builds and never enabled by the shipped installer.
+        if (Environment.GetEnvironmentVariable("SHOPMANAGER_TEST_LICENSE") == "1") return true;
+#endif
         try { return (await StatusAsync()).CanWrite; }
         catch { return false; }
     }
