@@ -131,6 +131,13 @@ static class Store
         return rows;
     }
     static string Clip(string? s, int max) { var v = (s ?? "").Trim(); return v.Length > max ? v[..max] : v; }
+    static long LongValue(JsonElement obj,string key) => obj.ValueKind==JsonValueKind.Object && obj.TryGetProperty(key,out var v) && v.TryGetInt64(out var n) ? n : 0;
+    static int IntValue(JsonElement obj,string key) => obj.ValueKind==JsonValueKind.Object && obj.TryGetProperty(key,out var v) && v.TryGetInt32(out var n) ? n : 0;
+    static List<string> ReadTextArray(JsonElement obj,string key,int maxItems,int maxLength){
+        if(!obj.TryGetProperty(key,out var v)||v.ValueKind!=JsonValueKind.Array)return new();
+        if(v.GetArrayLength()>maxItems)throw new ArgumentException("فهرست ارسالی بیش از حد مجاز است");
+        return v.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>Clip(x.GetString(),maxLength)).Where(x=>x.Length>0).Distinct().ToList();
+    }
     public static async Task<object> Apply(string cs,JsonElement op,string device)
     {
         string Get(string key,string fallback="")=>op.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??fallback:fallback;
@@ -196,6 +203,84 @@ static class Store
             if(await stock.ExecuteNonQueryAsync()==0)throw new ArgumentException("کالا پیدا نشد");
             await using var log=db.CreateCommand();log.Transaction=tx;log.CommandText="INSERT INTO stock_log(item_id,change_qty,reason,created_at) VALUES($id,$qty,$reason,$now)";log.Parameters.AddWithValue("$id",item);log.Parameters.AddWithValue("$qty",qty);log.Parameters.AddWithValue("$reason",Clip(Get("reason","ورود کالا از دستگاه متصل"),200));log.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await log.ExecuteNonQueryAsync();
             result=new {item_id=item,received=qty,duplicate=false};
+        } else if(kind=="job_intake"){
+            var job=op.TryGetProperty("job_id",out var ji)&&ji.TryGetInt64(out var jv)?jv:0;
+            if(job<=0)throw new ArgumentException("پرونده معتبر نیست");
+            var checks=ReadTextArray(op,"checks",40,100);
+            var physical=ReadTextArray(op,"physical_conditions",40,120);
+            var power=Get("power_state");
+            if(power!=""&&!new[]{"روشن","خاموش"}.Contains(power))throw new ArgumentException("وضعیت روشن یا خاموش بودن دستگاه معتبر نیست");
+            await using var c=db.CreateCommand();c.Transaction=tx;
+            c.CommandText="UPDATE jobs SET problem=$problem,intake_checks=$checks,diagnosed_fault=$diagnosis,estimate_parts=$parts,estimate_labor=$labor,power_state=$power,physical_condition=$physical WHERE id=$id";
+            c.Parameters.AddWithValue("$problem",Clip(Get("reported"),700));c.Parameters.AddWithValue("$checks",JsonSerializer.Serialize(checks));c.Parameters.AddWithValue("$diagnosis",Clip(Get("diagnosis"),700));
+            c.Parameters.AddWithValue("$parts",Math.Max(0,LongValue(op,"estimate_parts")));c.Parameters.AddWithValue("$labor",Math.Max(0,LongValue(op,"estimate_labor")));
+            c.Parameters.AddWithValue("$power",power);c.Parameters.AddWithValue("$physical",JsonSerializer.Serialize(physical));c.Parameters.AddWithValue("$id",job);
+            if(await c.ExecuteNonQueryAsync()==0)throw new ArgumentException("پرونده پیدا نشد");
+            result=new {job_id=job,updated=true,duplicate=false};
+        } else if(kind=="consume"){
+            var job=LongValue(op,"job_id");
+            if(job<=0)throw new ArgumentException("پرونده معتبر نیست");
+            if(!op.TryGetProperty("items",out var lines)||lines.ValueKind!=JsonValueKind.Array||lines.GetArrayLength()==0)throw new ArgumentException("سبد اقلام خالی است");
+            var merged=new Dictionary<long,int>();
+            foreach(var line in lines.EnumerateArray()){
+                var itemId=LongValue(line,"item_id");var quantity=IntValue(line,"qty");
+                if(itemId<=0||quantity<=0)throw new ArgumentException("تعداد هر کالا باید عدد صحیح مثبت باشد");
+                merged[itemId]=merged.GetValueOrDefault(itemId)+quantity;
+            }
+            await using(var exists=db.CreateCommand()){exists.Transaction=tx;exists.CommandText="SELECT 1 FROM jobs WHERE id=$id";exists.Parameters.AddWithValue("$id",job);if(await exists.ExecuteScalarAsync() is null)throw new ArgumentException("پرونده پیدا نشد");}
+            foreach(var pair in merged){
+                await using var item=db.CreateCommand();item.Transaction=tx;item.CommandText="SELECT name,qty,price,cost FROM items WHERE id=$id";item.Parameters.AddWithValue("$id",pair.Key);
+                await using var rd=await item.ExecuteReaderAsync();if(!await rd.ReadAsync())throw new ArgumentException($"کالای {pair.Key} پیدا نشد");
+                var name=rd.GetString(0);var available=rd.GetInt32(1);var price=rd.GetInt64(2);var cost=rd.GetInt64(3);await rd.DisposeAsync();
+                if(available<pair.Value)throw new ArgumentException($"موجودی {name} کافی نیست؛ موجودی: {available}، درخواست: {pair.Value}");
+                await using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE items SET qty=qty-$qty WHERE id=$id";update.Parameters.AddWithValue("$qty",pair.Value);update.Parameters.AddWithValue("$id",pair.Key);await update.ExecuteNonQueryAsync();}
+                await using(var add=db.CreateCommand()){add.Transaction=tx;add.CommandText="INSERT INTO job_items(job_id,item_id,qty,unit_price,unit_cost) VALUES($job,$item,$qty,$price,$cost)";add.Parameters.AddWithValue("$job",job);add.Parameters.AddWithValue("$item",pair.Key);add.Parameters.AddWithValue("$qty",pair.Value);add.Parameters.AddWithValue("$price",price);add.Parameters.AddWithValue("$cost",cost);await add.ExecuteNonQueryAsync();}
+                await using(var log=db.CreateCommand()){log.Transaction=tx;log.CommandText="INSERT INTO stock_log(item_id,change_qty,reason,created_at) VALUES($item,$qty,$reason,$now)";log.Parameters.AddWithValue("$item",pair.Key);log.Parameters.AddWithValue("$qty",-pair.Value);log.Parameters.AddWithValue("$reason",$"مصرف پرونده #{job}");log.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await log.ExecuteNonQueryAsync();}
+            }
+            result=new {job_id=job,lines=merged.Count,duplicate=false};
+        } else if(kind=="job_save"){
+            var job=LongValue(op,"job_id");var labor=LongValue(op,"labor");var discount=LongValue(op,"discount");var paid=LongValue(op,"paid");var status=Get("status");
+            if(job<=0||labor<0||discount<0||paid<0)throw new ArgumentException("مقادیر مالی پرونده معتبر نیستند");
+            if(!new[]{"در انتظار","در حال تعمیر","تکمیل شده","تحویل شده"}.Contains(status))throw new ArgumentException("وضعیت پرونده معتبر نیست");
+            await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="SELECT COALESCE(SUM(qty*unit_price),0) FROM job_items WHERE job_id=$id";c.Parameters.AddWithValue("$id",job);
+            var parts=Convert.ToInt64(await c.ExecuteScalarAsync());var total=parts+labor-discount;
+            if(total<0)throw new ArgumentException("تخفیف نمی‌تواند بیشتر از مجموع اقلام و دستمزد باشد");
+            if(paid>total)throw new ArgumentException("مبلغ پرداختی نمی‌تواند بیشتر از مبلغ نهایی باشد");
+            await using var save=db.CreateCommand();save.Transaction=tx;save.CommandText="UPDATE jobs SET labor=$labor,discount=$discount,paid=$paid,status=$status WHERE id=$id";
+            save.Parameters.AddWithValue("$labor",labor);save.Parameters.AddWithValue("$discount",discount);save.Parameters.AddWithValue("$paid",paid);save.Parameters.AddWithValue("$status",status);save.Parameters.AddWithValue("$id",job);
+            if(await save.ExecuteNonQueryAsync()==0)throw new ArgumentException("پرونده پیدا نشد");
+            result=new {job_id=job,total,paid,status,duplicate=false};
+        } else if(kind=="customer_update"){
+            var customer=LongValue(op,"customer_id");var first=Clip(Get("first_name"),75);var last=Clip(Get("last_name"),75);var phone=Clip(Get("phone"),40);
+            if(customer<=0||first.Length==0||last.Length==0||phone.Length==0)throw new ArgumentException("نام، نام خانوادگی و شماره تماس الزامی است");
+            await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="UPDATE customers SET first_name=$first,last_name=$last,name=$name,phone=$phone,address=$address,notes=$notes WHERE id=$id";
+            c.Parameters.AddWithValue("$first",first);c.Parameters.AddWithValue("$last",last);c.Parameters.AddWithValue("$name",$"{first} {last}");c.Parameters.AddWithValue("$phone",phone);c.Parameters.AddWithValue("$address",Clip(Get("address"),300));c.Parameters.AddWithValue("$notes",Clip(Get("notes"),2000));c.Parameters.AddWithValue("$id",customer);
+            if(await c.ExecuteNonQueryAsync()==0)throw new ArgumentException("مشتری پیدا نشد");
+            result=new {customer_id=customer,updated=true,duplicate=false};
+        } else if(kind=="customer_delete"){
+            var customer=LongValue(op,"customer_id");if(customer<=0)throw new ArgumentException("مشتری معتبر نیست");
+            await using var linked=db.CreateCommand();linked.Transaction=tx;linked.CommandText="SELECT 1 FROM jobs WHERE customer_id=$id LIMIT 1";linked.Parameters.AddWithValue("$id",customer);
+            if(await linked.ExecuteScalarAsync() is not null)throw new ArgumentException("برای این مشتری پرونده تعمیر وجود دارد؛ ابتدا پرونده‌های مرتبط را تعیین تکلیف کنید");
+            await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="DELETE FROM customers WHERE id=$id";c.Parameters.AddWithValue("$id",customer);
+            if(await c.ExecuteNonQueryAsync()==0)throw new ArgumentException("مشتری پیدا نشد");
+            result=new {customer_id=customer,deleted=true,duplicate=false};
+        } else if(kind=="job_update"){
+            var job=LongValue(op,"job_id");if(job<=0)throw new ArgumentException("پرونده معتبر نیست");
+            await using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="UPDATE jobs SET device=$device,problem=$problem,notes=$notes WHERE id=$id";
+            c.Parameters.AddWithValue("$device",Clip(Get("device"),150));c.Parameters.AddWithValue("$problem",Clip(Get("problem"),700));c.Parameters.AddWithValue("$notes",Clip(Get("notes"),2000));c.Parameters.AddWithValue("$id",job);
+            if(await c.ExecuteNonQueryAsync()==0)throw new ArgumentException("پرونده پیدا نشد");
+            result=new {job_id=job,updated=true,duplicate=false};
+        } else if(kind=="job_delete"){
+            var job=LongValue(op,"job_id");if(job<=0)throw new ArgumentException("پرونده معتبر نیست");
+            await using var linesCmd=db.CreateCommand();linesCmd.Transaction=tx;linesCmd.CommandText="SELECT item_id,qty FROM job_items WHERE job_id=$id";linesCmd.Parameters.AddWithValue("$id",job);
+            var used=new List<(long item,int qty)>();await using(var rd=await linesCmd.ExecuteReaderAsync()){while(await rd.ReadAsync())used.Add((rd.GetInt64(0),rd.GetInt32(1)));}
+            foreach(var line in used){
+                await using(var update=db.CreateCommand()){update.Transaction=tx;update.CommandText="UPDATE items SET qty=qty+$qty WHERE id=$id";update.Parameters.AddWithValue("$qty",line.qty);update.Parameters.AddWithValue("$id",line.item);await update.ExecuteNonQueryAsync();}
+                await using(var log=db.CreateCommand()){log.Transaction=tx;log.CommandText="INSERT INTO stock_log(item_id,change_qty,reason,created_at) VALUES($id,$qty,$reason,$now)";log.Parameters.AddWithValue("$id",line.item);log.Parameters.AddWithValue("$qty",line.qty);log.Parameters.AddWithValue("$reason",$"بازگشت موجودی با حذف پرونده {job}");log.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await log.ExecuteNonQueryAsync();}
+            }
+            await using(var delLines=db.CreateCommand()){delLines.Transaction=tx;delLines.CommandText="DELETE FROM job_items WHERE job_id=$id";delLines.Parameters.AddWithValue("$id",job);await delLines.ExecuteNonQueryAsync();}
+            await using(var del=db.CreateCommand()){del.Transaction=tx;del.CommandText="DELETE FROM jobs WHERE id=$id";del.Parameters.AddWithValue("$id",job);if(await del.ExecuteNonQueryAsync()==0)throw new ArgumentException("پرونده پیدا نشد");}
+            result=new {job_id=job,deleted=true,duplicate=false};
         } else if(kind=="job_status"||kind=="job_payment"){
             var job=op.TryGetProperty("job_id",out var j)&&j.TryGetInt64(out var n)?n:0;
             if(job<=0)throw new ArgumentException("پرونده معتبر نیست");
