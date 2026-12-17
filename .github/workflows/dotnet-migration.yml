@@ -31,6 +31,19 @@ jobs:
       - name: Publish self-contained Windows x64 package
         shell: pwsh
         run: ./dotnet/publish-windows.ps1
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+          }
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler was not installed." }
+          $source = Join-Path $PWD "artifacts\ShopManager"
+          $output = Join-Path $PWD "artifacts"
+          & $iscc "/DMySourceDir=$source" "/DMyOutputDir=$output" "installer\ShopManager.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installer build failed." }
+          if (!(Test-Path (Join-Path $output "ShopManager-Setup-x64.exe"))) { throw "Installer executable was not generated." }
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
