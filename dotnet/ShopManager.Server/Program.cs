@@ -17,7 +17,7 @@ await PairToken.Get(tokenPath); // Create the pairing token before serving, matc
 var app = builder.Build();
 app.Use(async (context,next) =>
 {
-    context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers["Cache-Control"] = "no-store";
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
     await next();
 });
