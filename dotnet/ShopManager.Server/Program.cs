@@ -39,6 +39,19 @@ app.MapGet("/snapshot", async (HttpContext ctx) =>
     if (device is null) return Denied();
     return Results.Json(await Store.Snapshot(cs));
 });
+app.MapGet("/backups", async (HttpContext ctx) =>
+{
+    var device = await Auth(ctx, cs);
+    if (device is null) return Denied();
+    return Results.Json(new { backups = Store.ListBackups(root) });
+});
+app.MapPost("/backups", async (HttpContext ctx) =>
+{
+    var device = await Auth(ctx, cs);
+    if (device is null) return Denied();
+    try { return Results.Json(await Store.CreateBackup(cs, root)); }
+    catch (Exception ex) { return Results.Json(new { error = "ساخت نسخه پشتیبان ناموفق بود", detail = ex.Message }, statusCode: 500); }
+});
 app.MapPost("/operation", async (HttpContext ctx, JsonElement operation) =>
 {
     var device = await Auth(ctx, cs);
@@ -111,6 +124,32 @@ static class Store
         await rd.DisposeAsync();
         await using var alter=db.CreateCommand(); alter.CommandText=$"ALTER TABLE {table} ADD COLUMN {column} {definition}";
         await alter.ExecuteNonQueryAsync();
+    }
+    public static object ListBackups(string root)
+    {
+        var dir=Path.Combine(root,"backups");Directory.CreateDirectory(dir);
+        return Directory.GetFiles(dir,"shopmanager-master-*.sqlite3").Select(path=>new FileInfo(path))
+            .OrderByDescending(file=>file.LastWriteTimeUtc)
+            .Select(file=>new {filename=file.Name,size_bytes=file.Length,modified_at=file.LastWriteTime.ToString("yyyy-MM-ddTHH:mm:ss")}).ToList();
+    }
+    public static async Task<object> CreateBackup(string cs,string root)
+    {
+        var dir=Path.Combine(root,"backups");Directory.CreateDirectory(dir);
+        var stamp=DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff");
+        var destination=Path.Combine(dir,$"shopmanager-master-{stamp}.sqlite3");
+        try {
+            await using var source=new SqliteConnection(cs);await source.OpenAsync();
+            var targetCs=new SqliteConnectionStringBuilder{DataSource=destination}.ToString();
+            await using var target=new SqliteConnection(targetCs);await target.OpenAsync();
+            source.BackupDatabase(target);
+            await using var check=target.CreateCommand();check.CommandText="PRAGMA integrity_check";
+            var integrity=Convert.ToString(await check.ExecuteScalarAsync());
+            if(integrity!="ok")throw new InvalidOperationException("بررسی سلامت نسخه پشتیبان ناموفق بود");
+            var files=Directory.GetFiles(dir,"shopmanager-master-*.sqlite3").Select(path=>new FileInfo(path)).OrderByDescending(file=>file.LastWriteTimeUtc).ToList();
+            foreach(var old in files.Skip(30))old.Delete();
+            var info=new FileInfo(destination);
+            return new {filename=info.Name,size_bytes=info.Length,integrity="ok",retained=Math.Min(files.Count,30)};
+        } catch { if(File.Exists(destination))File.Delete(destination);throw; }
     }
     public static async Task<object> Snapshot(string cs)
     {
