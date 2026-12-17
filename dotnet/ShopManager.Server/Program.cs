@@ -11,6 +11,7 @@ var dbPath = Path.Combine(root, "shopmanager.sqlite3");
 var tokenPath = Path.Combine(root, "pairing_token.txt");
 var cs = new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = true }.ToString();
 await Store.Initialize(cs);
+await PairToken.Get(tokenPath); // Create the pairing token before serving, matching the Python master.
 var app = builder.Build();
 
 app.MapGet("/health", () => Results.Json(new { service = "ShopManager", role = "master", database_authority = "master", pairing_required = true }));
