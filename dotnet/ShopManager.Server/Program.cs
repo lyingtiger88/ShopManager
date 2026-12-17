@@ -53,6 +53,19 @@ app.MapPost("/backups", async (HttpContext ctx) =>
     try { return Results.Json(await Store.CreateBackup(cs, root)); }
     catch (Exception ex) { return Results.Json(new { error = "ساخت نسخه پشتیبان ناموفق بود", detail = ex.Message }, statusCode: 500); }
 });
+app.MapGet("/local/devices", async (HttpContext ctx) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
+        return Denied();
+    return Results.Json(new { devices = await Store.ListDevices(cs) });
+});
+app.MapPost("/local/devices/{id}/revoke", async (HttpContext ctx, string id) =>
+{
+    if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
+        return Denied();
+    try { await Store.RevokeDevice(cs,id); return Results.Json(new { ok=true }); }
+    catch (ArgumentException ex) { return Results.Json(new { ok=false,error=ex.Message },statusCode:404); }
+});
 app.MapPost("/local/operation", async (HttpContext ctx, JsonElement operation) =>
 {
     if (ctx.Connection.RemoteIpAddress is null || !System.Net.IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress))
@@ -132,6 +145,23 @@ static class Store
         await rd.DisposeAsync();
         await using var alter=db.CreateCommand(); alter.CommandText=$"ALTER TABLE {table} ADD COLUMN {column} {definition}";
         await alter.ExecuteNonQueryAsync();
+    }
+    public static async Task<object> ListDevices(string cs)
+    {
+        await using var db=new SqliteConnection(cs);await db.OpenAsync();
+        var rows=new List<object>();await using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT id,name,created_at,last_seen_at,revoked FROM paired_devices ORDER BY created_at DESC";
+        await using var rd=await cmd.ExecuteReaderAsync();
+        while(await rd.ReadAsync())rows.Add(new {id=rd.GetString(0),name=rd.GetString(1),created_at=rd.GetString(2),last_seen_at=rd.IsDBNull(3)?null:rd.GetString(3),revoked=rd.GetInt32(4)});
+        return rows;
+    }
+    public static async Task RevokeDevice(string cs,string id)
+    {
+        await using var db=new SqliteConnection(cs);await db.OpenAsync();await using var tx=db.BeginTransaction();
+        await using var cmd=db.CreateCommand();cmd.Transaction=tx;cmd.CommandText="UPDATE paired_devices SET revoked=1 WHERE id=$id";cmd.Parameters.AddWithValue("$id",id);
+        if(await cmd.ExecuteNonQueryAsync()==0)throw new ArgumentException("دستگاه پیدا نشد");
+        await using(var audit=db.CreateCommand()){audit.Transaction=tx;audit.CommandText="INSERT INTO sync_audit(device_id,action,created_at) VALUES($id,'revoked',$now)";audit.Parameters.AddWithValue("$id",id);audit.Parameters.AddWithValue("$now",DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));await audit.ExecuteNonQueryAsync();}
+        await tx.CommitAsync();
     }
     public static object ListBackups(string root)
     {
