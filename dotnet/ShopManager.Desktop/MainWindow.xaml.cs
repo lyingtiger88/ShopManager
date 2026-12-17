@@ -60,10 +60,14 @@ public partial class MainWindow : Window
 
     private void StartServerProcess()
     {
-        var dll=Path.Combine(AppContext.BaseDirectory,"server","ShopManager.Server.dll");
-        if(!File.Exists(dll)) throw new FileNotFoundException("فایل سرویس .NET پیدا نشد.",dll);
-        _serverProcess=Process.Start(new ProcessStartInfo("dotnet",$"\"{dll}\"")
-        { UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(dll)! });
+        var serverDirectory=Path.Combine(AppContext.BaseDirectory,"server");
+        var serverExe=Path.Combine(serverDirectory,"ShopManager.Server.exe");
+        var serverDll=Path.Combine(serverDirectory,"ShopManager.Server.dll");
+        if(File.Exists(serverExe))
+            _serverProcess=Process.Start(new ProcessStartInfo(serverExe){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=serverDirectory});
+        else if(File.Exists(serverDll))
+            _serverProcess=Process.Start(new ProcessStartInfo("dotnet",$"\"{serverDll}\""){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=serverDirectory});
+        else throw new FileNotFoundException("فایل سرویس .NET پیدا نشد.",serverExe);
         _ownsServer=_serverProcess is not null;
     }
 
