@@ -149,7 +149,6 @@ static class Store
         CREATE TABLE IF NOT EXISTS paired_devices(id TEXT PRIMARY KEY,name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT,revoked INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sync_operations(operation_id TEXT PRIMARY KEY,device_id TEXT NOT NULL,kind TEXT NOT NULL,result_json TEXT NOT NULL,created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sync_audit(id INTEGER PRIMARY KEY,device_id TEXT NOT NULL,action TEXT NOT NULL,operation_id TEXT,created_at TEXT NOT NULL);
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_order_code ON jobs(order_code);
         """;
         await cmd.ExecuteNonQueryAsync();
         await AddColumn(db,"customers","first_name","TEXT DEFAULT ''");
@@ -157,6 +156,34 @@ static class Store
         await AddColumn(db,"customers","client_ref","TEXT");
         foreach (var col in new[] { ("client_ref","TEXT"),("order_code","TEXT"),("intake_checks","TEXT NOT NULL DEFAULT '[]'"),("diagnosed_fault","TEXT DEFAULT ''"),("estimate_parts","INTEGER NOT NULL DEFAULT 0"),("estimate_labor","INTEGER NOT NULL DEFAULT 0"),("power_state","TEXT NOT NULL DEFAULT ''"),("physical_condition","TEXT NOT NULL DEFAULT '[]'") })
             await AddColumn(db,"jobs",col.Item1,col.Item2);
+
+        var legacyCustomers=new List<(long id,string name,string first)>();
+        await using(var q=db.CreateCommand()){
+            q.CommandText="SELECT id,name,first_name FROM customers WHERE COALESCE(last_name,'')=''";
+            await using var rd=await q.ExecuteReaderAsync();
+            while(await rd.ReadAsync())legacyCustomers.Add((rd.GetInt64(0),rd.IsDBNull(1)?"":rd.GetString(1),rd.IsDBNull(2)?"":rd.GetString(2)));
+        }
+        foreach(var customer in legacyCustomers){
+            if(customer.first.Length==0||customer.first==customer.name){
+                var parts=customer.name.Trim().Split(' ',2,StringSplitOptions.RemoveEmptyEntries);
+                var first=parts.Length>0?parts[0]:"";var last=parts.Length>1?parts[1]:"";
+                await using var update=db.CreateCommand();update.CommandText="UPDATE customers SET first_name=$first,last_name=$last WHERE id=$id";
+                update.Parameters.AddWithValue("$first",first);update.Parameters.AddWithValue("$last",last);update.Parameters.AddWithValue("$id",customer.id);await update.ExecuteNonQueryAsync();
+            }
+        }
+        await using(var sku=db.CreateCommand()){sku.CommandText="UPDATE items SET sku='ITM-' || printf('%06d',id) WHERE sku IS NULL OR sku=''";await sku.ExecuteNonQueryAsync();}
+        var legacyJobs=new List<(long id,string created)>();
+        await using(var q=db.CreateCommand()){
+            q.CommandText="SELECT id,created_at FROM jobs WHERE order_code IS NULL OR order_code=''";
+            await using var rd=await q.ExecuteReaderAsync();
+            while(await rd.ReadAsync())legacyJobs.Add((rd.GetInt64(0),rd.IsDBNull(1)?"":rd.GetString(1)));
+        }
+        foreach(var job in legacyJobs){
+            var year=job.created.Length>=4&&job.created[..4].All(char.IsDigit)?job.created[..4]:"0000";
+            await using var update=db.CreateCommand();update.CommandText="UPDATE jobs SET order_code=$code WHERE id=$id";
+            update.Parameters.AddWithValue("$code",$"SM-{year}-{job.id:000000}");update.Parameters.AddWithValue("$id",job.id);await update.ExecuteNonQueryAsync();
+        }
+        await using(var index=db.CreateCommand()){index.CommandText="CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_order_code ON jobs(order_code)";await index.ExecuteNonQueryAsync();}
     }
     static async Task AddColumn(SqliteConnection db,string table,string column,string definition)
     {
