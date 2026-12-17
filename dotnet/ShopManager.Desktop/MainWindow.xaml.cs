@@ -214,11 +214,28 @@ public partial class MainWindow : Window
         var root=_snapshot!.RootElement;
         PageTitle.Text="گزارش‌ها";PageSubtitle.Text="گزارش‌های کلی فروشگاه و تعمیرگاه";ActionPanel.Children.Clear();
         var summary=new DataTable();summary.Columns.Add("شاخص");summary.Columns.Add("مقدار");
-        summary.Rows.Add("تعداد مشتریان",root.GetProperty("customers").GetArrayLength());
-        summary.Rows.Add("تعداد کالاها",root.GetProperty("items").GetArrayLength());
-        summary.Rows.Add("تعداد پرونده‌ها",root.GetProperty("jobs").GetArrayLength());
+        var customers=root.GetProperty("customers").GetArrayLength();
+        var items=root.GetProperty("items").EnumerateArray().ToList();
+        var jobs=root.GetProperty("jobs").EnumerateArray().ToList();
+        var used=root.GetProperty("job_items").EnumerateArray().ToList();
+        long parts=used.Sum(x=>x.GetProperty("qty").GetInt32()*x.GetProperty("unit_price").GetInt64());
+        long labor=jobs.Sum(x=>x.GetProperty("labor").GetInt64());
+        long discount=jobs.Sum(x=>x.GetProperty("discount").GetInt64());
+        long paid=jobs.Sum(x=>x.GetProperty("paid").GetInt64());
+        long inventoryCost=items.Sum(x=>x.GetProperty("qty").GetInt32()*x.GetProperty("cost").GetInt64());
+        long inventoryRetail=items.Sum(x=>x.GetProperty("qty").GetInt32()*x.GetProperty("price").GetInt64());
+        summary.Rows.Add("تعداد مشتریان",customers);
+        summary.Rows.Add("تعداد کالاها",items.Count);
+        summary.Rows.Add("تعداد پرونده‌ها",jobs.Count);
         summary.Rows.Add("تعداد تراکنش‌های انبار",root.GetProperty("stock_log").GetArrayLength());
-        summary.Rows.Add("تعداد قطعات مصرف‌شده",root.GetProperty("job_items").GetArrayLength());
+        summary.Rows.Add("تعداد قطعات مصرف‌شده",used.Count);
+        summary.Rows.Add("ارزش خرید موجودی",inventoryCost.ToString("N0"));
+        summary.Rows.Add("ارزش فروش موجودی",inventoryRetail.ToString("N0"));
+        summary.Rows.Add("جمع قطعات مصرف‌شده",parts.ToString("N0"));
+        summary.Rows.Add("جمع دستمزدها",labor.ToString("N0"));
+        summary.Rows.Add("تخفیف‌ها",discount.ToString("N0"));
+        summary.Rows.Add("مبالغ دریافت‌شده",paid.ToString("N0"));
+        summary.Rows.Add("مانده مطالبات",Math.Max(0,parts+labor-discount-paid).ToString("N0"));
         RecordsGrid.ItemsSource=summary.DefaultView;
     }
     private async Task ShowInvoiceAsync()
