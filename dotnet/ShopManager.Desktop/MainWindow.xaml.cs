@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            if (await IsForeignMasterRunning()) throw new InvalidOperationException("یک سرور ShopManager دیگر (احتمالاً نسخه Python) روی پورت 8765 فعال است. پیش از اجرای نسخه .NET آن را متوقف کنید تا دو Master هم‌زمان به پایگاه داده وصل نشوند.");
             if (!await IsServerReady()) StartServerProcess();
             for (var i=0;i<30;i++) { await Task.Delay(700); if (await IsServerReady()) break; }
             if (!await IsServerReady()) throw new InvalidOperationException("سرویس اصلی ShopManager اجرا نشد.");
@@ -39,8 +40,21 @@ public partial class MainWindow : Window
 
     private async Task<bool> IsServerReady()
     {
-        try { using var response=await _http.GetAsync("health"); return response.IsSuccessStatusCode; }
-        catch { return false; }
+        try {
+            using var response=await _http.GetAsync("health");if(!response.IsSuccessStatusCode)return false;
+            using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return doc.RootElement.TryGetProperty("implementation",out var impl)&&impl.GetString()=="dotnet";
+        } catch { return false; }
+    }
+
+    private async Task<bool> IsForeignMasterRunning()
+    {
+        try {
+            using var response=await _http.GetAsync("health");if(!response.IsSuccessStatusCode)return false;
+            using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return doc.RootElement.TryGetProperty("service",out var service)&&service.GetString()=="ShopManager"
+                && (!doc.RootElement.TryGetProperty("implementation",out var impl)||impl.GetString()!="dotnet");
+        } catch { return false; }
     }
 
     private void StartServerProcess()
