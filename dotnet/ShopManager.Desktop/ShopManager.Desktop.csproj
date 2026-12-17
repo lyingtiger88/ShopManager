@@ -8,6 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="..\..\device_catalog.json" Link="device_catalog.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\ShopManager.Server\ShopManager.Server.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <Target Name="CopyShopManagerServer" AfterTargets="Build">
