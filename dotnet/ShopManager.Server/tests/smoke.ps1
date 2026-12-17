@@ -142,6 +142,12 @@ try {
     if ($restored.integrity -ne "ok" -or $restored.safety_backup -eq $backup.filename) { throw "Verified database restore failed." }
     $afterRestore = Invoke-RestMethod -Uri "http://127.0.0.1:8765/local/snapshot"
     if ($afterRestore.items | Where-Object { $_.sku -eq $extraSku }) { throw "Restore did not revert the post-backup item." }
+    $restoredLegacyCustomer = $afterRestore.customers | Where-Object { $_.id -eq 1 }
+    $restoredLegacyItem = $afterRestore.items | Where-Object { $_.id -eq 1 }
+    $restoredLegacyJob = $afterRestore.jobs | Where-Object { $_.id -eq 1 }
+    if (-not $restoredLegacyCustomer -or $restoredLegacyCustomer.notes -ne "Keep this note") { throw "Restore lost migrated customer data." }
+    if (-not $restoredLegacyItem -or $restoredLegacyItem.sku -ne "ITM-000001") { throw "Restore lost migrated inventory data." }
+    if (-not $restoredLegacyJob -or $restoredLegacyJob.order_code -ne "SM-2023-000001") { throw "Restore lost migrated repair data." }
     Write-Host "Runtime API smoke test passed: pairing, password hashing, device listing/revocation, customer, idempotency, item, stock receipt, job intake, Android stock-consumption restriction, inventory consumption, job totals, status, payment, snapshot, verified backup and restore."
 }
 finally {
