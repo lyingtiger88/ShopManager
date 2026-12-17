@@ -21,7 +21,7 @@ public partial class MainWindow : Window
     private bool _ownsServer;
     private JsonDocument? _snapshot;
     private readonly KaliiaAccountClient _account = new();
-    private readonly DispatcherTimer _licenseTimer = new() { Interval = TimeSpan.FromMinutes(15) };
+    private readonly DispatcherTimer _licenseTimer = new() { Interval = TimeSpan.FromMinutes(10) };
 
     public MainWindow()
     {
@@ -122,6 +122,7 @@ public partial class MainWindow : Window
         AddAction("تغییر رمز برنامه",async()=>await SetPasswordAsync());
         AddAction("تغییر واحد پول",async()=>await SetCurrencyAsync(currency));
         AddAction("ورود به حساب کالیا",async()=>await LoginKaliiaAsync());
+        AddAction("ثبت‌نام در وب‌سایت کالیا",()=>{Process.Start(new ProcessStartInfo("https://kaliia.ir"){UseShellExecute=true});return Task.CompletedTask;});
         AddAction("وضعیت حساب و اشتراک",async()=>await ShowKaliiaStatusAsync());
         AddAction("شروع دوره آزمایشی",async()=>await StartKaliiaTrialAsync());
         AddAction("خروج از حساب کالیا",async()=>await LogoutKaliiaAsync());
