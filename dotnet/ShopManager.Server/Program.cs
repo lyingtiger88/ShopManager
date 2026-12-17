@@ -15,7 +15,7 @@ await Store.Initialize(cs);
 await PairToken.Get(tokenPath); // Create the pairing token before serving, matching the Python master.
 var app = builder.Build();
 
-app.MapGet("/health", () => Results.Json(new { service = "ShopManager", role = "master", database_authority = "master", pairing_required = true }));
+app.MapGet("/health", () => Results.Json(new { service = "ShopManager", implementation = "dotnet", role = "master", database_authority = "master", pairing_required = true }));
 app.MapPost("/pair", async (PairRequest request) =>
 {
     var expected = await PairToken.Get(tokenPath);
