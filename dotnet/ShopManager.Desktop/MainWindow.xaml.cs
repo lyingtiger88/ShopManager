@@ -155,17 +155,33 @@ public partial class MainWindow : Window
             "روشن"=>(Background:Color.FromRgb(237,242,248),Panel:Colors.White,Text:Color.FromRgb(25,39,58),Sidebar:Color.FromRgb(220,229,240)),
             _=>(Background:Color.FromRgb(6,24,43),Panel:Color.FromRgb(11,34,57),Text:Color.FromRgb(243,247,255),Sidebar:Color.FromRgb(8,16,29))
         };
-        Background=new SolidColorBrush(palette.Background);
-        RootLayout.Background=new SolidColorBrush(palette.Background);
+        var background=new SolidColorBrush(palette.Background);
+        var panel=new SolidColorBrush(palette.Panel);
+        var foreground=new SolidColorBrush(palette.Text);
+        Background=background;
+        Foreground=foreground;
+        RootLayout.Background=background;
         Sidebar.Background=new SolidColorBrush(palette.Sidebar);
-        RecordsGrid.Background=new SolidColorBrush(palette.Panel);
-        RecordsGrid.Foreground=new SolidColorBrush(palette.Text);
-        RecordsGrid.RowBackground=new SolidColorBrush(palette.Panel);
-        RecordsGrid.AlternatingRowBackground=new SolidColorBrush(palette.Background);
-        PageTitle.Foreground=new SolidColorBrush(palette.Text);
-        PageSubtitle.Foreground=new SolidColorBrush(palette.Text);
-        ConnectionStatus.Foreground=new SolidColorBrush(palette.Text);
-        FooterStatus.Foreground=new SolidColorBrush(palette.Text);
+        RecordsGrid.Background=panel;
+        RecordsGrid.Foreground=foreground;
+        RecordsGrid.RowBackground=panel;
+        RecordsGrid.AlternatingRowBackground=background;
+        foreach(var text in FindVisualChildren<TextBlock>(this))text.Foreground=foreground;
+        foreach(var button in FindVisualChildren<Button>(this)){button.Foreground=foreground;button.Background=panel;}
+        PageTitle.Foreground=foreground;
+        PageSubtitle.Foreground=foreground;
+        ConnectionStatus.Foreground=foreground;
+        FooterStatus.Foreground=foreground;
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T:DependencyObject
+    {
+        for(var i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)
+        {
+            var child=VisualTreeHelper.GetChild(parent,i);
+            if(child is T match)yield return match;
+            foreach(var nested in FindVisualChildren<T>(child))yield return nested;
+        }
     }
 
     private async Task SettingsRefreshAsync()
