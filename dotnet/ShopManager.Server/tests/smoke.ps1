@@ -26,6 +26,22 @@ try {
     }
     if (-not $licenseBlocked) { throw "An unlicensed session was allowed to write." }
 
+    $localLicenseBlocked = $false
+    try {
+        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/operation" -ContentType "application/json" -Body (@{ kind="customer"; ref=[guid]::NewGuid().ToString(); operation_id=[guid]::NewGuid().ToString(); first_name="Blocked"; last_name="Local"; phone="0000000000" } | ConvertTo-Json) | Out-Null
+    } catch {
+        if ([int]$_.Exception.Response.StatusCode -eq 403) { $localLicenseBlocked = $true } else { throw }
+    }
+    if (-not $localLicenseBlocked) { throw "The local master API allowed an unlicensed write." }
+
+    $restoreLicenseBlocked = $false
+    try {
+        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/local/backups/shopmanager-master-not-found.sqlite3/restore" | Out-Null
+    } catch {
+        if ([int]$_.Exception.Response.StatusCode -eq 403) { $restoreLicenseBlocked = $true } else { throw }
+    }
+    if (-not $restoreLicenseBlocked) { throw "Database restore was allowed without an active entitlement." }
+
     Stop-Process -Id $process.Id -Force
     $process = $null
     $env:SHOPMANAGER_TEST_LICENSE = "1"
