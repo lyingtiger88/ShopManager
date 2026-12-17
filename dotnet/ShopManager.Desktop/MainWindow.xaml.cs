@@ -2,6 +2,8 @@ using System.Data;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Net;
+using System.Windows.Media.Imaging;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
@@ -169,15 +171,76 @@ public partial class MainWindow : Window
     private async Task ShowInvoiceAsync()
     {
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
+        await ExportInvoiceAsync(Convert.ToInt64(row["id"]));
+    }
+
+    private static string H(string? value)=>WebUtility.HtmlEncode(value??"");
+    private string AppDataPath(params string[] parts)
+    {
+        var path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"ShopManager",Path.Combine(parts));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);return path;
+    }
+
+    private async Task<JsonElement> FindJobAsync(long id)
+    {
         await RefreshSnapshotAsync();
-        var id=Convert.ToInt64(row["id"]);
-        long parts=0;
-        foreach(var line in _snapshot!.RootElement.GetProperty("job_items").EnumerateArray())
-            if(line.GetProperty("job_id").GetInt64()==id)
-                parts+=line.GetProperty("qty").GetInt32()*line.GetProperty("unit_price").GetInt64();
-        var labor=Convert.ToInt64(row["labor"]);var discount=Convert.ToInt64(row["discount"]);var paid=Convert.ToInt64(row["paid"]);
+        foreach(var job in _snapshot!.RootElement.GetProperty("jobs").EnumerateArray())
+            if(job.GetProperty("id").GetInt64()==id)return job.Clone();
+        throw new InvalidOperationException("پرونده پیدا نشد.");
+    }
+
+    private async Task ExportInvoiceAsync(long id)
+    {
+        var job=await FindJobAsync(id);
+        var lines=_snapshot!.RootElement.GetProperty("job_items").EnumerateArray().Where(x=>x.GetProperty("job_id").GetInt64()==id).ToList();
+        long parts=0;var rows=new StringBuilder();
+        foreach(var line in lines){
+            var qty=line.GetProperty("qty").GetInt32();var price=line.GetProperty("unit_price").GetInt64();var amount=qty*price;parts+=amount;
+            rows.Append($"<tr><td>{H(line.GetProperty("item_name").GetString())}</td><td>{qty}</td><td>{price:N0}</td><td>{amount:N0}</td></tr>");
+        }
+        var labor=job.GetProperty("labor").GetInt64();var discount=job.GetProperty("discount").GetInt64();var paid=job.GetProperty("paid").GetInt64();
         var total=Math.Max(0,parts+labor-discount);
-        MessageBox.Show($"مشتری: {row["customer_name"]}\nدستگاه: {row["device"]}\nقطعات مصرفی: {parts}\nدستمزد: {labor}\nتخفیف: {discount}\nجمع: {total}\nپرداخت: {paid}\nمانده: {Math.Max(0,total-paid)}","خلاصه فاکتور");
+        var html=$"<!doctype html><html lang='fa' dir='rtl'><meta charset='utf-8'><title>فاکتور {H(job.GetProperty("order_code").GetString())}</title><style>body{{font:16px Tahoma;direction:rtl;max-width:900px;margin:30px auto;line-height:2}}table{{width:100%;border-collapse:collapse}}td,th{{border:1px solid #aaa;padding:8px}}.sum{{margin-top:20px;padding:18px;background:#eef3fa}}@media print{{button{{display:none}}}}</style><body><h1>فاکتور تعمیر / فروش ShopManager</h1><p>شماره: {H(job.GetProperty("order_code").GetString())} | تاریخ: {H(job.GetProperty("created_at").GetString())}</p><p>مشتری: {H(job.GetProperty("customer_name").GetString())} | تماس: {H(job.GetProperty("phone").GetString())}</p><p>دستگاه: {H(job.GetProperty("device").GetString())} | وضعیت: {H(job.GetProperty("status").GetString())}</p><table><thead><tr><th>قطعه</th><th>تعداد</th><th>قیمت واحد</th><th>جمع</th></tr></thead><tbody>{rows}</tbody></table><div class='sum'>جمع قطعات: {parts:N0} تومان<br>دستمزد: {labor:N0} تومان<br>تخفیف: {discount:N0} تومان<br><b>مبلغ نهایی: {total:N0} تومان</b><br>پرداخت: {paid:N0} تومان<br>مانده: {Math.Max(0,total-paid):N0} تومان</div><p>امضای مشتری: ............................ امضای فروشگاه: ............................</p><button onclick='window.print()'>چاپ / ذخیره PDF</button></body></html>";
+        var path=AppDataPath("invoices",$"invoice_{id}.html");await File.WriteAllTextAsync(path,html,Encoding.UTF8);
+        Process.Start(new ProcessStartInfo(path){UseShellExecute=true});
+    }
+
+    private async Task ExportIntakeReportAsync(long id)
+    {
+        var job=await FindJobAsync(id);
+        var physical=JsonArrayText(job,"physical_condition");var checks=JsonArrayText(job,"intake_checks");
+        var lines=new List<string>{
+            "گزارش پذیرش دستگاه | ShopManager",$"شماره پرونده: {job.GetProperty("order_code").GetString()}",
+            $"تاریخ پذیرش: {job.GetProperty("created_at").GetString()}","",
+            "مشخصات مشتری",$"نام: {job.GetProperty("customer_name").GetString()}",
+            $"شماره تماس: {job.GetProperty("phone").GetString()}",$"آدرس: {job.GetProperty("address").GetString()}","",
+            "مشخصات دستگاه",$"دستگاه: {job.GetProperty("device").GetString()}",
+            $"وضعیت هنگام تحویل: {job.GetProperty("power_state").GetString()}",
+            $"عیب اعلامی مشتری: {job.GetProperty("problem").GetString()}",
+            $"تشخیص اولیه تعمیرکار: {job.GetProperty("diagnosed_fault").GetString()}","",
+            "وضعیت فیزیکی و قطعات"
+        };
+        lines.AddRange(physical.Count>0?physical.Select(x=>"• "+x):new[]{"موردی ثبت نشده"});
+        lines.Add("");lines.Add("موارد عیب و عملکرد");lines.AddRange(checks.Count>0?checks.Select(x=>"• "+x):new[]{"موردی ثبت نشده"});
+        lines.Add("");lines.Add("امضای مشتری: ....................................");lines.Add("امضای تحویل‌گیرنده: ....................................");
+        var html=$"<!doctype html><html lang='fa' dir='rtl'><meta charset='utf-8'><title>گزارش پذیرش {H(job.GetProperty("order_code").GetString())}</title><style>body{{font:16px Tahoma;direction:rtl;max-width:850px;margin:35px auto;line-height:2}}@media print{{button{{display:none}}}}</style><body><h1>{H(lines[0])}</h1>{string.Join("",lines.Skip(1).Select(line=>$"<p>{H(line)}</p>"))}<button onclick='window.print()'>چاپ / ذخیره PDF</button></body></html>";
+        var code=job.GetProperty("order_code").GetString()??$"JOB-{id}";
+        var htmlPath=AppDataPath("Archive","IntakeReports",$"{code}.html");
+        await File.WriteAllTextAsync(htmlPath,html,Encoding.UTF8);
+        var reportText=string.Join("\n",lines);
+        var visual=new TextBlock{Text=reportText,FontFamily=new System.Windows.Media.FontFamily("Tahoma"),FontSize=22,TextAlignment=TextAlignment.Right,FlowDirection=FlowDirection.RightToLeft,Foreground=new SolidColorBrush(Color.FromRgb(23,38,61)),Background=Brushes.White,Padding=new Thickness(70),TextWrapping=TextWrapping.Wrap,Width=1240};
+        visual.Measure(new Size(1240,double.PositiveInfinity));var height=Math.Max(1754,(int)Math.Ceiling(visual.DesiredSize.Height));visual.Arrange(new Rect(0,0,1240,height));
+        var bitmap=new RenderTargetBitmap(1240,height,96,96,PixelFormats.Pbgra32);bitmap.Render(visual);
+        var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        var pngPath=AppDataPath("Archive","IntakeReports",$"{code}.png");using(var stream=File.Create(pngPath))encoder.Save(stream);
+        Process.Start(new ProcessStartInfo(htmlPath){UseShellExecute=true});
+    }
+
+    private static List<string> JsonArrayText(JsonElement obj,string key)
+    {
+        if(!obj.TryGetProperty(key,out var value)||value.ValueKind!=JsonValueKind.String)return new();
+        try{return JsonDocument.Parse(value.GetString()??"[]").RootElement.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()??"").Where(x=>x.Length>0).ToList();}
+        catch{return new();}
     }
 
     private async void Backups_Click(object sender,RoutedEventArgs e)
@@ -303,6 +366,7 @@ public partial class MainWindow : Window
         var checks=Interaction.InputBox("چک‌لیست عیب‌ها (با ویرگول جدا کنید)","جزئیات پذیرش","");
         var physical=Interaction.InputBox("وضعیت فیزیکی و قطعات (با ویرگول جدا کنید)","جزئیات پذیرش","");
         await RunOperationAsync(new{kind="job_intake",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=id,reported,diagnosis,estimate_parts=parts,estimate_labor=labor,power_state=power,checks=checks.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries),physical_conditions=physical.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)});
+        await ExportIntakeReportAsync(id);
         await LoadJobsWithActionsAsync();
     }
     private async Task ConsumeItemsAsync()
@@ -333,6 +397,7 @@ public partial class MainWindow : Window
     {
         await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");
         AddAction("ثبت پذیرش",async()=>await AddJobAsync());AddAction("جزئیات پذیرش",async()=>await EditIntakeAsync());
+        AddAction("گزارش پذیرش",async()=>await ExportIntakeReportAsync(Convert.ToInt64((RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید."))["id"])));
         AddAction("مصرف قطعات",async()=>await ConsumeItemsAsync());AddAction("ویرایش پرونده",async()=>await EditJobAsync());
         AddAction("حذف پرونده",async()=>await DeleteJobAsync());AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
     }
