@@ -1,0 +1,63 @@
+name: ShopManager .NET migration build
+
+on:
+  push:
+    branches: [rewrite/shopmanager-dotnet]
+    paths:
+      - "dotnet/**"
+      - ".github/workflows/dotnet-migration.yml"
+  pull_request:
+    paths:
+      - "dotnet/**"
+      - ".github/workflows/dotnet-migration.yml"
+
+concurrency:
+  group: shopmanager-dotnet-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Restore
+        run: dotnet restore dotnet/ShopManager.Server/ShopManager.Server.csproj
+      - name: Build
+        run: dotnet build dotnet/ShopManager.Server/ShopManager.Server.csproj --no-restore --configuration Release
+      - name: Build Windows desktop application
+        run: dotnet build dotnet/ShopManager.Desktop/ShopManager.Desktop.csproj --configuration Release
+      - name: Build isolated Debug server for CI entitlement tests
+        run: dotnet build dotnet/ShopManager.Server/ShopManager.Server.csproj --configuration Debug
+      - name: Build legacy database migration fixture
+        run: dotnet build dotnet/ShopManager.Server/tests/LegacyDbFixture/LegacyDbFixture.csproj --configuration Release
+      - name: Runtime API smoke test
+        shell: pwsh
+        run: ./dotnet/ShopManager.Server/tests/smoke.ps1
+      - name: Publish self-contained Windows x64 package
+        shell: pwsh
+        run: ./dotnet/publish-windows.ps1
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+          }
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler was not installed." }
+          $source = Join-Path $PWD "artifacts\ShopManager"
+          $output = Join-Path $PWD "artifacts"
+          & $iscc "/DMySourceDir=$source" "/DMyOutputDir=$output" "installer\ShopManager.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installer build failed." }
+          if (!(Test-Path (Join-Path $output "ShopManager-Setup-x64.exe"))) { throw "Installer executable was not generated." }
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShopManager-win-x64
+          path: |
+            artifacts/ShopManager/
+            artifacts/ShopManager-Setup-x64.exe
+          if-no-files-found: error
+          retention-days: 14

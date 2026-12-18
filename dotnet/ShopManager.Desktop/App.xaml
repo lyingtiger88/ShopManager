@@ -1,0 +1,31 @@
+<Application x:Class="ShopManager.Desktop.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <SolidColorBrush x:Key="WindowBackground" Color="#0B1220"/>
+        <SolidColorBrush x:Key="PanelBackground" Color="#111D30"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#2684FF"/>
+        <SolidColorBrush x:Key="TextBrush" Color="#E8F0FA"/>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#F4F8FF"/>
+            <Setter Property="Background" Value="#1B3656"/>
+            <Setter Property="BorderBrush" Value="#315579"/>
+            <Setter Property="Padding" Value="14,9"/>
+            <Setter Property="Margin" Value="4"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="Background" Value="#111D30"/>
+            <Setter Property="Foreground" Value="#E8F0FA"/>
+            <Setter Property="RowBackground" Value="#14243A"/>
+            <Setter Property="AlternatingRowBackground" Value="#192C44"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="AutoGenerateColumns" Value="True"/>
+        </Style>
+    </Application.Resources>
+</Application>

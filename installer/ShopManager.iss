@@ -1,5 +1,5 @@
 #ifndef MySourceDir
-  #define MySourceDir "..\\dist"
+  #define MySourceDir "..\\artifacts\\ShopManager"
 #endif
 #ifndef MyOutputDir
   #define MyOutputDir "..\\artifacts"
