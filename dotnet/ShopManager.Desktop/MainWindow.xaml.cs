@@ -10,7 +10,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Microsoft.VisualBasic;
 
 namespace ShopManager.Desktop;
 
@@ -209,7 +208,7 @@ public partial class MainWindow : Window
 
     private async Task LoginKaliiaAsync()
     {
-        var email=Interaction.InputBox("ایمیل حساب کالیا سافت","ورود به حساب کالیا");
+        var email=PromptText("ایمیل حساب کالیا سافت","ورود به حساب کالیا");
         if(string.IsNullOrWhiteSpace(email))return;
         var password=PromptPassword("رمز حساب کالیا سافت","ورود به حساب کالیا");
         if(string.IsNullOrEmpty(password))return;
@@ -256,7 +255,7 @@ public partial class MainWindow : Window
 
     private async Task SetCurrencyAsync(string current)
     {
-        var currency=Interaction.InputBox("واحد پول (مثلاً تومان یا ریال)","واحد پول",current);
+        var currency=PromptText("واحد پول (مثلاً تومان یا ریال)","واحد پول",current);
         if(string.IsNullOrWhiteSpace(currency))return;
         if(currency is not ("تومان" or "ریال"))throw new InvalidOperationException("واحد پول فقط می‌تواند تومان یا ریال باشد.");
         await RunOperationAsync(new{kind="settings_set",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),key="currency",value=currency});
@@ -560,14 +559,15 @@ public partial class MainWindow : Window
     {
         if(!await RequirePasswordAsync())return;
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا مشتری را انتخاب کنید.");
-        var id=Convert.ToInt64(row["id"]);
-        var first=Interaction.InputBox("نام", "ویرایش مشتری",row["first_name"].ToString()??"");
-        var last=Interaction.InputBox("نام خانوادگی","ویرایش مشتری",row["last_name"].ToString()??"");
-        var phone=Interaction.InputBox("شماره تماس","ویرایش مشتری",row["phone"].ToString()??"");
-        var address=Interaction.InputBox("آدرس","ویرایش مشتری",row["address"].ToString()??"");
-        var notes=Interaction.InputBox("یادداشت","ویرایش مشتری",row["notes"].ToString()??"");
-        if(string.IsNullOrWhiteSpace(first)||string.IsNullOrWhiteSpace(last)||string.IsNullOrWhiteSpace(phone))return;
-        await RunOperationAsync(new{kind="customer_update",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=id,first_name=first,last_name=last,phone,address,notes});
+        var dialog=new CustomerEditorDialog(
+            "ویرایش مشتری",
+            row["first_name"].ToString()??"",
+            row["last_name"].ToString()??"",
+            row["phone"].ToString()??"",
+            row["address"].ToString()??"",
+            row["notes"].ToString()??"") { Owner=this };
+        if(dialog.ShowDialog()!=true)return;
+        await RunOperationAsync(new{kind="customer_update",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),customer_id=Convert.ToInt64(row["id"]),first_name=dialog.FirstName,last_name=dialog.LastName,phone=dialog.Phone,address=dialog.Address,notes=dialog.Notes});
         await LoadCustomersWithActionsAsync();
     }
     private async Task DeleteCustomerAsync()
@@ -590,21 +590,16 @@ public partial class MainWindow : Window
 
     private async Task AddCustomerAsync()
     {
-        var first=Interaction.InputBox("نام مشتری","ثبت مشتری");
-        if(string.IsNullOrWhiteSpace(first))return;
-        var last=Interaction.InputBox("نام خانوادگی","ثبت مشتری");
-        var phone=Interaction.InputBox("شماره تماس","ثبت مشتری");
-        if(string.IsNullOrWhiteSpace(last)||string.IsNullOrWhiteSpace(phone))throw new InvalidOperationException("نام خانوادگی و شماره تماس الزامی هستند.");
-        var address=Interaction.InputBox("آدرس (اختیاری)","ثبت مشتری");
-        var notes=Interaction.InputBox("یادداشت (اختیاری)","ثبت مشتری");
-        await RunOperationAsync(new{kind="customer",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),first_name=first,last_name=last,phone,address,notes});
+        var dialog=new CustomerEditorDialog("ثبت مشتری") { Owner=this };
+        if(dialog.ShowDialog()!=true)return;
+        await RunOperationAsync(new{kind="customer",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),first_name=dialog.FirstName,last_name=dialog.LastName,phone=dialog.Phone,address=dialog.Address,notes=dialog.Notes});
         await LoadCustomersWithActionsAsync();
     }
 
     private async Task AddItemAsync()
     {
-        var name=Interaction.InputBox("نام کالا","ثبت کالا");if(string.IsNullOrWhiteSpace(name))return;
-        var sku=Interaction.InputBox("کد کالا (اختیاری)","ثبت کالا");
+        var name=PromptText("نام کالا","ثبت کالا");if(string.IsNullOrWhiteSpace(name))return;
+        var sku=PromptText("کد کالا (اختیاری)","ثبت کالا");
         var qty=ReadLong("موجودی اولیه","0");var cost=ReadLong("قیمت خرید","0");var price=ReadLong("قیمت فروش","0");
         await RunOperationAsync(new{kind="item",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),sku,name,qty,cost,price});
         await LoadAsync("انبار و کالا","مدیریت موجودی قطعات","items");AddAction("ثبت کالای جدید",async()=>await AddItemAsync());AddAction("افزایش موجودی",async()=>await RestockAsync());
@@ -679,7 +674,7 @@ public partial class MainWindow : Window
     {
         var customerId=await PickCustomerAsync();if(customerId is null)return;
         var device=PickDeviceModel();if(string.IsNullOrWhiteSpace(device))return;
-        var reported=Interaction.InputBox("عیب اعلامی مشتری","پذیرش");
+        var reported=PromptText("عیب اعلامی مشتری","پذیرش");
         var jobRef=Guid.NewGuid().ToString();
         await RunOperationAsync(new{kind="job",@ref=jobRef,operation_id=Guid.NewGuid().ToString(),customer_id=customerId.Value,device,reported,power_state="ثبت نشده",checks=Array.Empty<string>(),physical_conditions=Array.Empty<string>()});
         await LoadJobsWithActionsAsync();
@@ -768,9 +763,9 @@ public partial class MainWindow : Window
     {
         if(!await RequirePasswordAsync())return;
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
-        var device=Interaction.InputBox("مدل دستگاه","ویرایش پرونده",row["device"].ToString()??"");
-        var problem=Interaction.InputBox("شرح عیب","ویرایش پرونده",row["problem"].ToString()??"");
-        var notes=Interaction.InputBox("یادداشت","ویرایش پرونده",row["notes"].ToString()??"");
+        var device=PromptText("مدل دستگاه","ویرایش پرونده",row["device"].ToString()??"");
+        var problem=PromptText("شرح عیب","ویرایش پرونده",row["problem"].ToString()??"");
+        var notes=PromptText("یادداشت","ویرایش پرونده",row["notes"].ToString()??"");
         await RunOperationAsync(new{kind="job_update",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),device,problem,notes});
         await LoadJobsWithActionsAsync();
     }
@@ -794,7 +789,7 @@ public partial class MainWindow : Window
     private async Task ChangeJobStatusAsync()
     {
         var row=RecordsGrid.SelectedItem as DataRowView??throw new InvalidOperationException("ابتدا پرونده را انتخاب کنید.");
-        var status=Interaction.InputBox("وضعیت جدید: در انتظار / در حال تعمیر / تکمیل شده / تحویل شده","تغییر وضعیت","در حال تعمیر");
+        var status=PromptText("وضعیت جدید: در انتظار / در حال تعمیر / تکمیل شده / تحویل شده","تغییر وضعیت","در حال تعمیر");
         if(string.IsNullOrWhiteSpace(status))return;
         await RunOperationAsync(new{kind="job_status",@ref=Guid.NewGuid().ToString(),operation_id=Guid.NewGuid().ToString(),job_id=Convert.ToInt64(row["id"]),status});
         await LoadAsync("پرونده‌های تعمیر","پذیرش و پیگیری تعمیرات","jobs");AddAction("ثبت پذیرش",async()=>await AddJobAsync());AddAction("تغییر وضعیت",async()=>await ChangeJobStatusAsync());AddAction("ثبت پرداخت",async()=>await RecordPaymentAsync());
@@ -814,6 +809,22 @@ public partial class MainWindow : Window
         if(MessageBox.Show("دسترسی این دستگاه لغو شود؟","تأیید",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
         using var response=await _http.PostAsync($"local/devices/{row["id"]}/revoke",null);response.EnsureSuccessStatusCode();
         Devices_Click(this,new RoutedEventArgs());
+    }
+
+    private string PromptText(string prompt,string title,string defaultValue="")
+    {
+        var input=new TextBox { Text=defaultValue, MinWidth=300, Margin=new Thickness(10), Padding=new Thickness(8), FlowDirection=FlowDirection.RightToLeft };
+        var ok=new Button { Content="تأیید", Width=90, IsDefault=true, Margin=new Thickness(6) };
+        var cancel=new Button { Content="انصراف", Width=90, IsCancel=true, Margin=new Thickness(6) };
+        var buttons=new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Center };
+        buttons.Children.Add(ok); buttons.Children.Add(cancel);
+        var panel=new StackPanel { Margin=new Thickness(12) };
+        panel.Children.Add(new TextBlock { Text=prompt, Margin=new Thickness(8), TextAlignment=TextAlignment.Right });
+        panel.Children.Add(input); panel.Children.Add(buttons);
+        var dialog=new Window { Title=title, Content=panel, SizeToContent=SizeToContent.WidthAndHeight, WindowStartupLocation=WindowStartupLocation.CenterOwner, Owner=this, ResizeMode=ResizeMode.NoResize, FlowDirection=FlowDirection.RightToLeft };
+        ok.Click+=(_,_)=>dialog.DialogResult=true;
+        dialog.Loaded+=(_,_)=>{input.Focus();input.SelectAll();};
+        return dialog.ShowDialog()==true?input.Text:"";
     }
 
     private string PromptPassword(string prompt,string title)
@@ -843,7 +854,7 @@ public partial class MainWindow : Window
 
     private static long ReadLong(string prompt,string initial)
     {
-        var value=NormalizeDigits(Interaction.InputBox(prompt,"ShopManager",initial)).Replace(",","").Replace("٬","");
+        var value=NormalizeDigits(PromptText(prompt,"ShopManager",initial)).Replace(",","").Replace("٬","");
         if(!long.TryParse(value,out var result)||result<0)throw new InvalidOperationException("مقدار عددی نامعتبر است.");
         return result;
     }
