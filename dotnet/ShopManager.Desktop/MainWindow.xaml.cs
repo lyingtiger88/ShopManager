@@ -852,7 +852,7 @@ public partial class MainWindow : Window
         return new string(chars);
     }
 
-    private static long ReadLong(string prompt,string initial)
+    private long ReadLong(string prompt,string initial)
     {
         var value=NormalizeDigits(PromptText(prompt,"ShopManager",initial)).Replace(",","").Replace("٬","");
         if(!long.TryParse(value,out var result)||result<0)throw new InvalidOperationException("مقدار عددی نامعتبر است.");
